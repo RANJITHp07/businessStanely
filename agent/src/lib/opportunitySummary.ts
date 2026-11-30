@@ -16,6 +16,7 @@ export const OPPORTUNITY_SUMMARY_INCLUDE = {
     select: {
       id: true,
       name: true,
+      amount: true,
       phoneNumber: true,
       dialCode: true,
       assignedAgentId: true,
@@ -34,6 +35,27 @@ export interface OpportunityCounts {
   totalAmount: number;
   /** Summed `amount` across "Closed as Won" only. */
   wonAmount: number;
+}
+
+/** Counts and sums rows per status, in the shape a Prisma groupBy returns. */
+export function groupByStatus(
+  rows: { status: string | null; amount: number | null }[],
+) {
+  const groups = new Map<
+    string | null,
+    { status: string | null; _count: { _all: number }; _sum: { amount: number } }
+  >();
+  for (const { status, amount } of rows) {
+    const group = groups.get(status) ?? {
+      status,
+      _count: { _all: 0 },
+      _sum: { amount: 0 },
+    };
+    group._count._all += 1;
+    group._sum.amount += amount ?? 0;
+    groups.set(status, group);
+  }
+  return [...groups.values()];
 }
 
 export function buildOpportunityCounts(

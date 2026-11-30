@@ -1,3 +1,4 @@
+import { syncOpportunityAmount } from "@/lib/opportunityAmount";
 import { AGENT_SECRET_FIELDS, USER_SECRET_FIELDS } from "@/lib/agentSecretFields";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
@@ -160,6 +161,10 @@ export async function PUT(
     // Otherwise, just update the prospect
     const prospect = await withActor(actor, () =>
       prisma.prospect.update({ where: { id }, data: patch })
+    );
+
+    await withActor(actor, () =>
+      syncOpportunityAmount(id, before.amount, patch.amount)
     );
 
     await recordUpdateAudit({

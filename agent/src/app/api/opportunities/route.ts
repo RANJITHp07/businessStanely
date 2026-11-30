@@ -2,12 +2,14 @@ import { AGENT_SECRET_FIELDS } from "@/lib/agentSecretFields";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { withEffectiveAmount } from "@/lib/opportunityAmount";
 import { getCurrentAgent } from "@/lib/auth";
 import { getAdvisorAgentType } from "@/lib/agentType";
 import {
   OPPORTUNITY_SUMMARY_STATUSES,
   OPPORTUNITY_SUMMARY_INCLUDE,
   buildOpportunityCounts,
+  groupByStatus,
 } from "@/lib/opportunitySummary";
 
 function getAssignedAdvisorType(assignedAgent: {
@@ -99,12 +101,15 @@ export async function GET(req: NextRequest) {
         where.prospectId = { in: await scopedProspectIds("assignedAgentId") };
       }
 
-      const [groups, sections] = await Promise.all([
-        prisma.opportunity.groupBy({
-          by: ["status"],
+      const [rows, sections] = await Promise.all([
+        // Not a groupBy: its _sum cannot fall back to the lead's amount.
+        prisma.opportunity.findMany({
           where,
-          _count: { _all: true },
-          _sum: { amount: true },
+          select: {
+            status: true,
+            amount: true,
+            prospect: { select: { amount: true } },
+          },
         }),
         Promise.all(
           OPPORTUNITY_SUMMARY_STATUSES.map(async (status) => ({
@@ -119,6 +124,8 @@ export async function GET(req: NextRequest) {
         ),
       ]);
 
+      const groups = groupByStatus(rows.map(withEffectiveAmount));
+
       return NextResponse.json({
         counts: buildOpportunityCounts(groups),
         // Exact size of each status, not just the capped rows returned.
@@ -126,7 +133,10 @@ export async function GET(req: NextRequest) {
           groups.map((g) => [g.status ?? "", g._count._all]),
         ),
         sections: Object.fromEntries(
-          sections.map((s) => [s.status, s.opportunities]),
+          sections.map((s) => [
+            s.status,
+            s.opportunities.map(withEffectiveAmount),
+          ]),
         ),
       });
     }
@@ -153,7 +163,9 @@ export async function GET(req: NextRequest) {
         (o) => o.prospect?.assignedAgentId === targetAgent.id,
       );
     }
-    return NextResponse.json({ opportunities });
+    return NextResponse.json({
+      opportunities: opportunities.map(withEffectiveAmount),
+    });
   } catch (error) {
     return NextResponse.json(
       { error: "Failed to fetch opportunities" },

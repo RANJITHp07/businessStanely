@@ -1,6 +1,7 @@
 import { AGENT_SECRET_FIELDS, USER_SECRET_FIELDS } from "@/lib/agentSecretFields";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { withEffectiveAmount } from "@/lib/opportunityAmount";
 import { getCurrentAdmin } from "@/lib/auth";
 import {
   recordDeletionAudit,
@@ -73,7 +74,7 @@ export async function GET(
     // Return opportunity with merged comments
     return NextResponse.json({
       opportunity: {
-        ...opportunity,
+        ...withEffectiveAmount(opportunity),
         comments: allComments,
       },
     });

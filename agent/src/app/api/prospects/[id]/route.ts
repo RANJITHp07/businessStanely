@@ -1,3 +1,4 @@
+import { syncOpportunityAmount } from "@/lib/opportunityAmount";
 import { AGENT_SECRET_FIELDS, USER_SECRET_FIELDS } from "@/lib/agentSecretFields";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
@@ -171,6 +172,7 @@ export async function PUT(
     }
 
     // Otherwise, just update the prospect
+    const previousAmount = prospect?.amount;
     prospect = await prisma.prospect.update({
       where: { id },
       data: {
@@ -203,6 +205,7 @@ export async function PUT(
         }),
       },
     });
+    await syncOpportunityAmount(id, previousAmount, prospect.amount);
     return NextResponse.json({ prospect });
   } catch (error) {
     console.error("Error in PUT /api/prospects/[id] route:", error);

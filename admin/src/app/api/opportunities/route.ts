@@ -1,3 +1,4 @@
+import { withEffectiveAmount } from "@/lib/opportunityAmount";
 import { AGENT_SECRET_FIELDS } from "@/lib/agentSecretFields";
 import { NextRequest, NextResponse } from "next/server";
 import prisma, { prismaRaw } from "@/lib/prisma";
@@ -181,6 +182,7 @@ export async function GET(req: NextRequest) {
         include: {
           prospect: {
             select: {
+              amount: true,
               assignedAgentId: true,
               assignedAgent: { select: { id: true, name: true } },
               createdByAgent: { select: { id: true, name: true } },
@@ -190,7 +192,9 @@ export async function GET(req: NextRequest) {
         },
         orderBy: { createdAt: "desc" },
       });
-      return NextResponse.json({ opportunities });
+      return NextResponse.json({
+        opportunities: opportunities.map(withEffectiveAmount),
+      });
     }
 
     const opportunities = await prisma.opportunity.findMany({
@@ -202,7 +206,9 @@ export async function GET(req: NextRequest) {
       orderBy: { createdAt: "desc" },
     });
 
-    return NextResponse.json({ opportunities });
+    return NextResponse.json({
+      opportunities: opportunities.map(withEffectiveAmount),
+    });
   } catch (error) {
     return NextResponse.json(
       { error: "Failed to fetch opportunities" },

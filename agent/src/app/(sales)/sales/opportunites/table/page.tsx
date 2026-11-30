@@ -143,10 +143,10 @@ export default function OpportunitiesTable() {
         setSelectedStatuses([])
     }
 
-    const totalAmount = filteredOpportunities.reduce((sum, opp) => sum + opp?.prospect?.amount, 0)
+    const totalAmount = filteredOpportunities.reduce((sum, opp) => sum + (Number(opp.amount) || 0), 0)
     const wonAmount = filteredOpportunities
         .filter((opp) => opp.status === "Closed as Won")
-        .reduce((sum, opp) => sum + opp.prospect?.amount, 0)
+        .reduce((sum, opp) => sum + (Number(opp.amount) || 0), 0)
 
     return (
         <div className="container mx-auto p-6 max-w-7xl">
@@ -320,7 +320,7 @@ export default function OpportunitiesTable() {
                                                     <TableCell className="max-w-[150px] truncate" onClick={() => router.push(`/sales/opportunites/${opportunity.id}`)}>{opportunity?.prospect?.name}</TableCell>
                                                     <TableCell onClick={() => router.push(`/sales/opportunites/${opportunity.id}`)}>{normalizePhoneNumber(opportunity.prospect.phoneNumber!, opportunity.prospect.dialCode).internationalNumber || "N/A"}</TableCell>
                                                     <TableCell className="max-w-[300px] truncate" onClick={() => router.push(`/sales/opportunites/${opportunity.id}`)}>{opportunity.description}</TableCell>
-                                                    <TableCell className="font-semibold" onClick={() => router.push(`/sales/opportunites/${opportunity.id}`)}>{formatCurrency(opportunity?.prospect.amount)}</TableCell>
+                                                    <TableCell className="font-semibold" onClick={() => router.push(`/sales/opportunites/${opportunity.id}`)}>{formatCurrency(opportunity.amount || 0)}</TableCell>
                                                     <TableCell>
                                                         <div className="flex items-center gap-2">
                                                             <Calendar className="h-4 w-4 text-muted-foreground" />

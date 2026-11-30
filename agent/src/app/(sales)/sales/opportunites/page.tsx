@@ -216,8 +216,8 @@ function SectionTable({ label, opportunities, count }: { label: string; opportun
 
                                                         <TableCell className="whitespace-nowrap align-top font-semibold">
                                                             {
-                                                                opp.prospect?.amount !== null && opp.prospect?.amount !== undefined
-                                                                    ? new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(opp.prospect?.amount)
+                                                                opp.amount !== null && opp.amount !== undefined
+                                                                    ? new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(opp.amount)
                                                                     : "0"
                                                             }
                                                         </TableCell>

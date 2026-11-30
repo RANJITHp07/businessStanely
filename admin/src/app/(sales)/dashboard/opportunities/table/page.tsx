@@ -104,7 +104,7 @@ export default function ProspectsTable() {
     const filterKey = `admin-opportunities-table?${searchParams?.toString() ?? ""}`
     const [searchTerm, setSearchTerm] = useStoredFilter(`${filterKey}:search`, "")
     const [selectedStatuses, setSelectedStatuses] = useStoredFilter<string[]>(`${filterKey}:status`, [])
-    const [sourceFilter, setSourceFilter] = useStoredFilter(`${filterKey}:source`, "all")
+    const [sourceFilter, setSourceFilter] = useStoredFilter<string[]>(`${filterKey}:sources`, [])
     const [selectedEngagementStatus, setSelectedEngagementStatus] = useStoredFilter<string[]>(`${filterKey}:engagement`, [])
     const { currentPage, setCurrentPage, itemsPerPage, setItemsPerPage, clampToTotalPages } =
         useTablePage("admin-sales-dashboard-opportunities-table-page")
@@ -225,7 +225,7 @@ export default function ProspectsTable() {
     });
 
     const resetFilters = () => {
-        setSourceFilter("all")
+        setSourceFilter([])
         setSearchTerm("")
         setSelectedStatuses([])
         setSelectedEngagementStatus([])
@@ -269,7 +269,7 @@ export default function ProspectsTable() {
     }
 
     const resetFilter = () => {
-        setSourceFilter("all")
+        setSourceFilter([])
         setSearchTerm("")
         setSelectedStatuses([])
     }

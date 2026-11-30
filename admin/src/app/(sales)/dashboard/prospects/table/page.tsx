@@ -70,7 +70,7 @@ export default function ProspectsTable() {
     const [loading, setLoading] = useState(true)
     const [searchTerm, setSearchTerm] = useState("")
     const [selectedStatuses, setSelectedStatuses] = useState<string[]>([])
-    const [sourceFilter, setSourceFilter] = useState("all")
+    const [sourceFilter, setSourceFilter] = useState<string[]>([])
     const [selectedEngagementStatus, setSelectedEngagementStatus] = useState<string[]>([])
     const { currentPage, setCurrentPage, itemsPerPage, setItemsPerPage, clampToTotalPages } =
         useTablePage("admin-sales-dashboard-prospects-table-page")
@@ -211,7 +211,7 @@ export default function ProspectsTable() {
     }
 
     const resetFilter = () => {
-        setSourceFilter("all")
+        setSourceFilter([])
         setSearchTerm("")
         setSelectedStatuses([])
         setSelectedEngagementStatus([])

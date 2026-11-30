@@ -153,7 +153,7 @@ function SectionTable({ label, opportunities, count }: { label: string; opportun
             <div className="flex items-center gap-4 min-w-0">
                 <div className="w-[96px] h-auto hidden md:flex items-center justify-center self-stretch flex-shrink-0 bg-white rounded-lg py-6 px-2">
                     <span
-                        className={`block rotate-[-90deg] origin-center whitespace-nowrap tracking-widest font-semibold select-none text-[24px] ${labelColor}`}
+                        className={`block [writing-mode:vertical-rl] rotate-180 whitespace-nowrap tracking-widest font-semibold select-none text-[24px] ${labelColor}`}
                     >
                         {heading}
                     </span>

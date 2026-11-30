@@ -5,6 +5,7 @@ export interface Prospect {
   phone?: string;
   phoneNumber?: string;
   address?: string;
+  leadSourceId?: string | null;
   leadSource?: string;
   description?: string;
   dialCode: string;

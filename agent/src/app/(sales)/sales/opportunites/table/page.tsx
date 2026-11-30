@@ -1,4 +1,5 @@
 "use client"
+import LeadSourceFilter, { matchesLeadSource } from "@/components/LeadSourceFilter"
 import { useState, useEffect } from "react"
 import { useAgentContext } from "@/lib/agent-context"
 import { Button } from "@/components/ui/button"
@@ -58,6 +59,7 @@ export default function OpportunitiesTable() {
     const [loading, setLoading] = useState(true)
     const [searchTerm, setSearchTerm] = useState("")
     const [selectedStatuses, setSelectedStatuses] = useState<string[]>([])
+    const [sourceFilter, setSourceFilter] = useState("all")
     const { currentPage, setCurrentPage, itemsPerPage, setItemsPerPage, clampToTotalPages } =
         useTablePage("agent-sales-sales-opportunites-table-page")
 
@@ -105,7 +107,7 @@ export default function OpportunitiesTable() {
 
         const matchesStatus = selectedStatuses.length === 0 || selectedStatuses.includes(opportunity.status);
 
-        return matchesSearch && matchesStatus;
+        return matchesSearch && matchesStatus && matchesLeadSource(sourceFilter, opportunity.prospect?.leadSourceId);
     });
 
     const totalPages = Math.ceil(filteredOpportunities.length / itemsPerPage)
@@ -136,6 +138,7 @@ export default function OpportunitiesTable() {
     }
 
     const resetFilter = () => {
+        setSourceFilter("all")
         setSearchTerm("")
         setSelectedStatuses([])
     }
@@ -252,7 +255,9 @@ export default function OpportunitiesTable() {
                                         )}
                                     </div>
 
-                                    <div className="md:col-span-2 flex items-end gap-2">
+                                    <LeadSourceFilter value={sourceFilter} onChange={setSourceFilter} />
+
+                                    <div className="flex items-end gap-2">
                                         <Button onClick={resetFilter} variant="outline" className="gap-2 bg-transparent">
                                             <X className="h-4 w-4" />
                                             Reset Filters

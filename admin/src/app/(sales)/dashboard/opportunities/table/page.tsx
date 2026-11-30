@@ -1,4 +1,5 @@
 "use client"
+import LeadSourceFilter, { matchesLeadSource } from "@/components/LeadSourceFilter"
 import { prospectCreatorName } from "@/lib/prospectCreator"
 import { useState, useEffect } from "react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -54,6 +55,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "react-toastify"
 import { cn } from "@/lib/utils"
 import { useTablePage } from "@/hooks/useTablePage"
+import { hasStoredFilter, useStoredFilter } from "@/hooks/useStoredFilter"
 import { useRowSelection } from "@/hooks/useRowSelection"
 
 type OpportunityRow = {
@@ -71,6 +73,7 @@ type OpportunityRow = {
         id?: string
         name?: string
         assignedAgentId?: string
+        leadSourceId?: string | null
         assignedAgent?: { name?: string }
         createdByAgent?: { name?: string }
     }
@@ -97,9 +100,12 @@ export default function ProspectsTable() {
     const searchParams = useSearchParams()
     const [prospects, setProspects] = useState<OpportunityRow[]>([])
     const [loading, setLoading] = useState(true)
-    const [searchTerm, setSearchTerm] = useState("")
-    const [selectedStatuses, setSelectedStatuses] = useState<string[]>([])
-    const [selectedEngagementStatus, setSelectedEngagementStatus] = useState<string[]>([])
+    // Filters are remembered per URL, so each "View more" entry keeps its own.
+    const filterKey = `admin-opportunities-table?${searchParams?.toString() ?? ""}`
+    const [searchTerm, setSearchTerm] = useStoredFilter(`${filterKey}:search`, "")
+    const [selectedStatuses, setSelectedStatuses] = useStoredFilter<string[]>(`${filterKey}:status`, [])
+    const [sourceFilter, setSourceFilter] = useStoredFilter(`${filterKey}:source`, "all")
+    const [selectedEngagementStatus, setSelectedEngagementStatus] = useStoredFilter<string[]>(`${filterKey}:engagement`, [])
     const { currentPage, setCurrentPage, itemsPerPage, setItemsPerPage, clampToTotalPages } =
         useTablePage("admin-sales-dashboard-opportunities-table-page")
     const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -108,9 +114,9 @@ export default function ProspectsTable() {
     const [startDate, setStartDate] = useState("")
     const [endDate, setEndDate] = useState("")
     // Closed-date range (YYYY-MM-DD) for Closed as Won / Closed as Loss rows.
-    const [closedFrom, setClosedFrom] = useState("")
-    const [closedTo, setClosedTo] = useState("")
-    const [assigneeFilter, setAssigneeFilter] = useState<string>("all")
+    const [closedFrom, setClosedFrom] = useStoredFilter(`${filterKey}:closedFrom`, "")
+    const [closedTo, setClosedTo] = useStoredFilter(`${filterKey}:closedTo`, "")
+    const [assigneeFilter, setAssigneeFilter] = useStoredFilter<string>(`${filterKey}:assignee`, "all")
     const [transferOpen, setTransferOpen] = useState(false)
     const [refreshKey, setRefreshKey] = useState(0)
     const { selected, toggle, toggleMany, selectAll, clear: clearSelection } = useRowSelection()
@@ -137,10 +143,11 @@ export default function ProspectsTable() {
         const statusParam = searchParams?.get("status")
         const engagementStatusParam = searchParams?.get("engagementStatus")
         const assignedId = searchParams?.get("assignedId")
-        if (statusParam) {
+        // A saved choice wins over the URL, or coming back would undo it.
+        if (statusParam && !hasStoredFilter(`${filterKey}:status`)) {
             setSelectedStatuses([statusParam])
         }
-        if (engagementStatusParam) {
+        if (engagementStatusParam && !hasStoredFilter(`${filterKey}:engagement`)) {
             setSelectedEngagementStatus([engagementStatusParam])
         }
 
@@ -159,7 +166,7 @@ export default function ProspectsTable() {
                 setProspects([]);
                 setLoading(false);
             });
-    }, [searchParams, refreshKey])
+    }, [searchParams, refreshKey, filterKey, setSelectedStatuses, setSelectedEngagementStatus])
 
     const assigneeOptions = Array.from(
         new Map(
@@ -214,10 +221,11 @@ export default function ProspectsTable() {
                 !!day && (!closedFrom || day >= closedFrom) && (!closedTo || day <= closedTo)
         }
 
-        return matchesSearch && matchesStatus && matchesEngagement && matchesAssignee && matchesClosedDate;
+        return matchesSearch && matchesStatus && matchesEngagement && matchesAssignee && matchesClosedDate && matchesLeadSource(sourceFilter, prospect.prospect?.leadSourceId);
     });
 
     const resetFilters = () => {
+        setSourceFilter("all")
         setSearchTerm("")
         setSelectedStatuses([])
         setSelectedEngagementStatus([])
@@ -231,7 +239,7 @@ export default function ProspectsTable() {
     // filter change starts the selection over.
     useEffect(() => {
         clearSelection()
-    }, [searchTerm, selectedStatuses, selectedEngagementStatus, assigneeFilter, closedFrom, closedTo, clearSelection])
+    }, [searchTerm, selectedStatuses, selectedEngagementStatus, assigneeFilter, sourceFilter, closedFrom, closedTo, clearSelection])
 
     const filteredIds = filteredProspects.map((p) => p.id)
     const selectedOpportunities = filteredProspects.filter((p) => selected.has(p.id))
@@ -261,6 +269,7 @@ export default function ProspectsTable() {
     }
 
     const resetFilter = () => {
+        setSourceFilter("all")
         setSearchTerm("")
         setSelectedStatuses([])
     }
@@ -456,6 +465,8 @@ export default function ProspectsTable() {
                                             </SelectContent>
                                         </Select>
                                     </div>
+
+                                    <LeadSourceFilter value={sourceFilter} onChange={setSourceFilter} />
 
                                     {/* <div className="space-y-2">
                                         <Label >Date Type</Label>

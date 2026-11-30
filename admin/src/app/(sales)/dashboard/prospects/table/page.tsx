@@ -1,4 +1,5 @@
 "use client"
+import LeadSourceFilter, { matchesLeadSource } from "@/components/LeadSourceFilter"
 import { prospectCreatorName } from "@/lib/prospectCreator"
 import { inLeadSegregation } from "@/lib/leadSegregation"
 import { useState, useEffect } from "react"
@@ -69,6 +70,7 @@ export default function ProspectsTable() {
     const [loading, setLoading] = useState(true)
     const [searchTerm, setSearchTerm] = useState("")
     const [selectedStatuses, setSelectedStatuses] = useState<string[]>([])
+    const [sourceFilter, setSourceFilter] = useState("all")
     const [selectedEngagementStatus, setSelectedEngagementStatus] = useState<string[]>([])
     const { currentPage, setCurrentPage, itemsPerPage, setItemsPerPage, clampToTotalPages } =
         useTablePage("admin-sales-dashboard-prospects-table-page")
@@ -176,14 +178,14 @@ export default function ProspectsTable() {
             assigneeFilter === "all" ||
             (assigneeFilter === "unassigned" ? !prospect.assignedAgentId : prospect.assignedAgentId === assigneeFilter);
 
-        return matchesSearch && matchesStatus && matchesEngagement && matchesAssignee;
+        return matchesSearch && matchesStatus && matchesEngagement && matchesAssignee && matchesLeadSource(sourceFilter, prospect.leadSourceId);
     });
 
     // A selection hidden by a new filter would still be transferred, so any
     // filter change starts the selection over.
     useEffect(() => {
         clearSelection()
-    }, [searchTerm, selectedStatuses, selectedEngagementStatus, assigneeFilter, clearSelection])
+    }, [searchTerm, selectedStatuses, selectedEngagementStatus, assigneeFilter, sourceFilter, clearSelection])
 
     const filteredIds = filteredProspects.map((p) => p.id)
     const selectedProspects = filteredProspects.filter((p) => selected.has(p.id))
@@ -209,8 +211,11 @@ export default function ProspectsTable() {
     }
 
     const resetFilter = () => {
+        setSourceFilter("all")
         setSearchTerm("")
         setSelectedStatuses([])
+        setSelectedEngagementStatus([])
+        setAssigneeFilter("all")
     }
 
     return (
@@ -409,6 +414,8 @@ export default function ProspectsTable() {
                                         </Select>
                                     </div>
 
+                                    <LeadSourceFilter value={sourceFilter} onChange={setSourceFilter} />
+
                                     {/* <div className="space-y-2">
                                         <Label >Date Type</Label>
                                         <Select value={dateType} onValueChange={(value: any) => setDateType(value)}>
@@ -510,7 +517,7 @@ export default function ProspectsTable() {
                                         <Button
                                             variant="outline"
                                             className="w-full gap-2 bg-white hover:bg-slate-50"
-                                        // onClick={resetFilters}
+                                            onClick={resetFilter}
                                         >
                                             <X className="h-4 w-4" />
                                             Reset Filters

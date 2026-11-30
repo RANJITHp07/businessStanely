@@ -1,4 +1,5 @@
 "use client"
+import LeadSourceFilter, { matchesLeadSource } from "@/components/LeadSourceFilter"
 import { useState, useEffect } from "react"
 import { useAgentContext } from "@/lib/agent-context"
 import { Button } from "@/components/ui/button"
@@ -60,6 +61,7 @@ export default function ProspectsTable() {
     const [loading, setLoading] = useState(true)
     const [searchTerm, setSearchTerm] = useState("")
     const [selectedStatuses, setSelectedStatuses] = useState<string[]>([])
+    const [sourceFilter, setSourceFilter] = useState("all")
     const { currentPage, setCurrentPage, itemsPerPage, setItemsPerPage, clampToTotalPages } =
         useTablePage("agent-sales-sales-prospects-table-page")
     const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -122,7 +124,7 @@ export default function ProspectsTable() {
             (prospect.phoneNumber ?? "").toLowerCase().includes(searchTerm.toLowerCase()) ||
             (prospect.description ?? "").toLowerCase().includes(searchTerm.toLowerCase());
         const matchesStatus = selectedStatuses.length === 0 || selectedStatuses.includes(prospect.status);
-        return matchesSearch && matchesStatus;
+        return matchesSearch && matchesStatus && matchesLeadSource(sourceFilter, prospect.leadSourceId);
     });
 
     const totalPages = Math.ceil(filteredProspects.length / itemsPerPage)
@@ -144,6 +146,7 @@ export default function ProspectsTable() {
     }
 
     const resetFilter = () => {
+        setSourceFilter("all")
         setSearchTerm("")
         setSelectedStatuses([])
     }
@@ -259,7 +262,9 @@ export default function ProspectsTable() {
                                         )}
                                     </div>
 
-                                    <div className="md:col-span-2 flex items-end gap-2">
+                                    <LeadSourceFilter value={sourceFilter} onChange={setSourceFilter} />
+
+                                    <div className="flex items-end gap-2">
                                         <Button onClick={resetFilter} variant="outline" className="gap-2 bg-transparent">
                                             <X className="h-4 w-4" />
                                             Reset Filters

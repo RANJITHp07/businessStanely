@@ -87,13 +87,14 @@ async function uploadBlobWithProgress(
 async function uploadSinglePartWithRetry(
   file: File,
   uploadUrl: string,
+  contentType: string,
   options?: UploadOptions,
 ) {
   const retries = options?.maxRetries ?? DEFAULT_MAX_RETRIES;
 
   for (let attempt = 1; attempt <= retries; attempt += 1) {
     try {
-      await uploadBlobWithProgress(uploadUrl, file, file.type, (loaded) => {
+      await uploadBlobWithProgress(uploadUrl, file, contentType, (loaded) => {
         notifyProgress(options, {
           phase: "uploading",
           percent: Math.min(99, Math.round((loaded / file.size) * 100)),
@@ -179,7 +180,7 @@ async function uploadMultipartWithRetry(
           const etag = await uploadBlobWithProgress(
             partData.uploadUrl,
             chunk,
-            file.type,
+            uploadInit.type || file.type,
             (loaded) => {
               const percent = Math.min(
                 99,
@@ -320,7 +321,12 @@ export async function uploadFileToS3Direct(
 
   const uploadInit = (await initResponse.json()) as UploadInitResponse;
 
-  await uploadSinglePartWithRetry(file, uploadInit.uploadUrl, options);
+  await uploadSinglePartWithRetry(
+    file,
+    uploadInit.uploadUrl,
+    uploadInit.type || file.type,
+    options,
+  );
 
   notifyProgress(options, {
     phase: "done",

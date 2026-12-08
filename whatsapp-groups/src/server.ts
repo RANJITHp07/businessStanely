@@ -9,6 +9,7 @@ import makeWASocket, {
   DisconnectReason,
   downloadMediaMessage,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   isJidGroup,
   makeCacheableSignalKeyStore,
   proto,
@@ -397,7 +398,12 @@ async function connect() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const freshPairing = !state.creds.me;
   setOutboxAccount(accountPhone(state.creds.me?.id));
-  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+  // WhatsApp rejects an outdated web version with 405 before showing a QR, and
+  // the version published by Baileys lags behind. Ask web.whatsapp.com first.
+  const web = await fetchLatestWaWebVersion({}).catch(() => null);
+  const { version } = web?.isLatest
+    ? web
+    : await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
 
   const current = makeWASocket({
     ...(version ? { version } : {}),

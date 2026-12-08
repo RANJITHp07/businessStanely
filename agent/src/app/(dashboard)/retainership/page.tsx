@@ -60,6 +60,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useRouter, useSearchParams } from "next/navigation"
 import { SectionTable } from "../my-task/page"
+import { moveToFollowUps } from "@/components/DailyTrackCell"
 import { countOverdue, countPendingTriggers, countRunning } from "@/lib/taskCounts"
 import { useTablePage } from "@/hooks/useTablePage"
 import { Task } from "@/types"
@@ -680,6 +681,7 @@ export default function RetainershipTable() {
                                     label="In Progress"
                                     count={myRetainerships.sectionCounts.inprogress ?? 0}
                                     tasks={myRetainerships.sections.inprogress || []}
+                                    onTaskChanged={(taskId, patch) => setMyRetainerships((prev) => moveToFollowUps(prev, taskId, patch))}
                                     retainershipTasks={true}
                                 />
                                 <SectionTable
@@ -731,6 +733,7 @@ export default function RetainershipTable() {
                                     label="In Progress"
                                     count={teamRetainerships.sectionCounts.inprogress ?? 0}
                                     tasks={teamRetainerships.sections.inprogress || []}
+                                    onTaskChanged={(taskId, patch) => setTeamRetainerships((prev) => moveToFollowUps(prev, taskId, patch))}
                                     retainershipTasks={true}
                                 />
                                 <SectionTable

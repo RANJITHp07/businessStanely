@@ -31,13 +31,13 @@ import {
 } from "@/components/ui/tooltip";
 import { Progress } from "@/components/ui/progress";
 import Link from "next/link";
-import { taskSection } from "@/lib/taskFollowUp";
 import {
   DailyTrackCell,
   DailyTrackDueNotice,
   needsDailyTrack,
   useDailyTrack,
   type DailyTrackTaskPatch,
+  moveToFollowUps,
 } from "@/components/DailyTrackCell";
 
 function formatDate(dateString?: string) {
@@ -736,23 +736,10 @@ export default function MyTasksPage() {
 
   const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
 
-  // A follow-up's day track restarts its wait, so the row leaves In Progress
-  // for the Followups group straight away instead of on the next reload.
-  const moveToFollowUps = (taskId: string, patch: DailyTrackTaskPatch) => {
-    const task = (sections.inprogress ?? []).find((t) => t.id === taskId);
-    if (!task) return;
-    const moved = { ...task, ...patch };
-    if (taskSection(moved) !== "followup") return;
-    setSections((prev) => ({
-      ...prev,
-      inprogress: (prev.inprogress ?? []).filter((t) => t.id !== taskId),
-      followup: [moved, ...(prev.followup ?? []).filter((t) => t.id !== taskId)],
-    }));
-    setSectionCounts((c) => ({
-      ...c,
-      inprogress: Math.max(0, (c.inprogress ?? 0) - 1),
-      followup: (c.followup ?? 0) + 1,
-    }));
+  const handleDayTrackMove = (taskId: string, patch: DailyTrackTaskPatch) => {
+    const next = moveToFollowUps({ sections, sectionCounts }, taskId, patch);
+    setSections(next.sections);
+    setSectionCounts(next.sectionCounts);
   };
 
   const tasksNew = sections.todo ?? [];
@@ -823,7 +810,7 @@ export default function MyTasksPage() {
       ) : (
         <div className="space-y-[40px]">
           <SectionTable label="New Task" count={sectionCounts.todo} tasks={tasksNew} />
-          <SectionTable label="In Progress" count={sectionCounts.inprogress} tasks={tasksInProgress} onTaskChanged={moveToFollowUps} />
+          <SectionTable label="In Progress" count={sectionCounts.inprogress} tasks={tasksInProgress} onTaskChanged={handleDayTrackMove} />
           <SectionTable label="Followups" count={sectionCounts.followup} tasks={sections.followup ?? []} />
           <SectionTable label="Hold" count={sectionCounts.hold} tasks={tasksHold} />
           {futureTasks.length > 0 && (

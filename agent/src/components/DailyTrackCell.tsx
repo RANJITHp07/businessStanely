@@ -13,7 +13,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Loader2 } from "lucide-react";
 import { DAILY_TRACK_STATUSES } from "@/lib/dailyTrack";
-import { isFollowUpTask, needsDayTrackOn } from "@/lib/taskFollowUp";
+import { isFollowUpTask, needsDayTrackOn, taskSection } from "@/lib/taskFollowUp";
 
 export interface DailyTrackEntry {
   id: string;
@@ -28,6 +28,35 @@ export type DailyTrackEntries = Record<string, DailyTrackEntry>;
  * its wait, so followUpUntil moves and the row belongs to the Followups group.
  */
 export type DailyTrackTaskPatch = { followUpUntil?: string | null };
+
+/**
+ * Applies a day track save to a sectioned dashboard: a follow-up leaves In
+ * Progress for the Followups group at once instead of on the next reload.
+ * Returns the same object when nothing moves.
+ */
+export function moveToFollowUps<
+  T extends { id: string; status: string },
+  S extends { sections: Record<string, T[]>; sectionCounts: Record<string, number> },
+>(summary: S, taskId: string, patch: DailyTrackTaskPatch): S {
+  const task = (summary.sections.inprogress ?? []).find((t) => t.id === taskId);
+  if (!task) return summary;
+  const moved = { ...task, ...patch };
+  if (taskSection(moved) !== "followup") return summary;
+  const { sections, sectionCounts } = summary;
+  return {
+    ...summary,
+    sections: {
+      ...sections,
+      inprogress: sections.inprogress.filter((t) => t.id !== taskId),
+      followup: [moved, ...(sections.followup ?? []).filter((t) => t.id !== taskId)],
+    },
+    sectionCounts: {
+      ...sectionCounts,
+      inprogress: Math.max(0, (sectionCounts.inprogress ?? 0) - 1),
+      followup: (sectionCounts.followup ?? 0) + 1,
+    },
+  };
+}
 
 /**
  * Today's day track notes for the signed-in agent. Pass `enabled: false` from

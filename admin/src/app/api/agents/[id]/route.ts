@@ -37,6 +37,7 @@ const AGENT_DETAILS_SELECT = {
   specializations: true,
   photo: true,
   status: true,
+  loginDisabled: true,
 } as const;
 
 const TEAM_MEMBER_SELECT = {

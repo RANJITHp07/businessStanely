@@ -39,6 +39,7 @@ export interface Agent {
   clientAdvisorIds?: string[];
   leadsPerAdvisor?: number | null;
   status: string;
+  loginDisabled?: boolean;
 }
 export interface Task {
   id: string;

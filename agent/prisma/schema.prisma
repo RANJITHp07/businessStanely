@@ -255,6 +255,9 @@ model Agent {
   specializations      String[]
   photo                String?
   status               String    @default("active") // "active" or "inactive"
+  /// Admin switch: the agent cannot sign in. Nothing else changes, they keep
+  /// their work and stay in assignment queues (unlike status "inactive" = deleted).
+  loginDisabled        Boolean   @default(false)
   lastLogin            DateTime?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt

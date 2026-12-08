@@ -306,6 +306,9 @@ model Agent {
   specializations      String[]
   photo                String?
   status               String    @default("active") // "active" or "inactive"
+  /// Admin switch: the agent cannot sign in. Nothing else changes, they keep
+  /// their work and stay in assignment queues (unlike status "inactive" = deleted).
+  loginDisabled        Boolean   @default(false)
   autoAssign           Boolean   @default(true)
   /// Include this Advisor Agent in the round-robin for website (businessPlus)
   /// enquiries. Separate from autoAssign, which governs leads only, so an agent

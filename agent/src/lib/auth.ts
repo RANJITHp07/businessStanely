@@ -56,6 +56,7 @@ export async function getCurrentAgent(req: NextRequest) {
         canCreateTask: true,
         hiddenSidebarItems: true,
         currentSessionToken: true,
+        loginDisabled: true,
       },
     });
 
@@ -63,6 +64,7 @@ export async function getCurrentAgent(req: NextRequest) {
     if (
       !agent ||
       agent.status !== "active" ||
+      agent.loginDisabled ||
       !payload.sessionToken ||
       agent.currentSessionToken !== payload.sessionToken
     ) {

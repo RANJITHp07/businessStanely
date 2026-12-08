@@ -161,6 +161,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (agent.loginDisabled) {
+      return NextResponse.json(
+        { error: "Your account is inactive. Please contact support." },
+        { status: 401 },
+      );
+    }
+
     // Reset rate limiter on successful login
     loginRateLimiter.reset(identifier);
 

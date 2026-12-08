@@ -75,7 +75,9 @@ import {
   CalendarDays,
   ArrowRight,
   KeyRound,
+  UserX,
 } from "lucide-react";
+import { toast } from "react-toastify";
 import { Agent, Client, Task } from "@/types";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -380,6 +382,7 @@ export default function AgentDetails() {
   } | null>(null);
   const [restoreDialogOpen, setRestoreDialogOpen] = useState(false);
   const [credentialsDialogOpen, setCredentialsDialogOpen] = useState(false);
+  const [savingLoginAccess, setSavingLoginAccess] = useState(false);
   // The agent's standard tasks: the newest three of each section plus totals.
   const [agentTaskSections, setAgentTaskSections] = useState<Record<string, Task[]>>({});
   const [standardSectionCounts, setStandardSectionCounts] = useState<SectionCounts>(EMPTY_SECTION_COUNTS);
@@ -909,6 +912,27 @@ export default function AgentDetails() {
     }
   };
 
+  const toggleLoginAccess = async () => {
+    if (!agent) return;
+    const loginDisabled = !agent.loginDisabled;
+    setSavingLoginAccess(true);
+    try {
+      const response = await fetchWithAuth(`/api/agents/${agent.id}/login-access`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ loginDisabled }),
+      });
+      if (!response.ok) throw new Error("Request failed");
+      setAgent((prev) => (prev ? { ...prev, loginDisabled } : prev));
+      toast.success(loginDisabled ? "Agent is now inactive" : "Agent is active again");
+    } catch (error) {
+      console.error("Error changing agent login access:", error);
+      toast.error("Failed to update agent");
+    } finally {
+      setSavingLoginAccess(false);
+    }
+  };
+
   if (loading) {
     return (
       <>
@@ -1186,6 +1210,19 @@ export default function AgentDetails() {
                 <KeyRound className="h-4 w-4 mr-2" />
                 Login Details
               </Button>
+              <Button
+                variant="outline"
+                className="mt-5 md:mt-0 cursor-pointer"
+                disabled={savingLoginAccess}
+                onClick={toggleLoginAccess}
+              >
+                {agent.loginDisabled ? (
+                  <UserCheck className="h-4 w-4 mr-2" />
+                ) : (
+                  <UserX className="h-4 w-4 mr-2" />
+                )}
+                {agent.loginDisabled ? "Make Active" : "Make Inactive"}
+              </Button>
               <Link href={`/agent/${agent?.id}/edit`}>
                 <Button className="mt-[20px] md:mt-0 w-fit bg-[#003459] hover:bg-[#003459] text-white rounded-lg px-4 py-2 flex items-center gap-2 cursor-pointer shadow-none hover:shadow-md transition-shadow duration-300">
                   <Edit className="h-4 w-4" />
@@ -1195,6 +1232,13 @@ export default function AgentDetails() {
             </div>
           }
         </div>
+
+        {agent.status === "active" && agent.loginDisabled && (
+          <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            This agent is inactive and cannot log in. They keep their work and can
+            still be assigned new work.
+          </div>
+        )}
 
         {restorable && (
           <div className="mb-4 flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">

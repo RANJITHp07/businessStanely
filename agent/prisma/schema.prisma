@@ -394,6 +394,9 @@ model Task {
   /// recurringType 'WEEK'.
   recurringWeekDays Int[]
   holdDate         DateTime? 
+  holdReason          String?
+  /// Day (UTC midnight) a held task returns to To Do.
+  holdUntil           DateTime?
   holdDaysLeft     Int?
 
   // New recurring tracking fields

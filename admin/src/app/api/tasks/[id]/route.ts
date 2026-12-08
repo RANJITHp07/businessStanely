@@ -98,6 +98,20 @@ export async function PUT(
       return NextResponse.json({ error: "Task not found" }, { status: 404 });
     }
 
+    // Entering Hold needs a reason and the day the task comes back.
+    if (
+      body.status === "Hold" &&
+      currentTask.status !== "Hold" &&
+      (typeof body.holdReason !== "string" ||
+        !body.holdReason.trim() ||
+        !(new Date(body.holdUntil).getTime() > Date.now()))
+    ) {
+      return NextResponse.json(
+        { error: "A hold reason and a future return date are required" },
+        { status: 400 },
+      );
+    }
+
     const allowedFields = [
       "title",
       "description",
@@ -217,12 +231,16 @@ export async function PUT(
     // which the cron can never resume.
     if (body.status === "Hold" && currentTask.status !== "Hold") {
       data.holdDate = new Date();
+      data.holdReason = body.holdReason.trim();
+      data.holdUntil = new Date(body.holdUntil);
     } else if (
       body.status !== undefined &&
       body.status !== "Hold" &&
       currentTask.status === "Hold"
     ) {
       data.holdDate = null;
+      data.holdReason = null;
+      data.holdUntil = null;
       data.holdDaysLeft = null;
     }
     // `status` is the visible state and `completed` is the boolean the

@@ -157,6 +157,8 @@ export interface Task {
   nextDueDate?: string;
   currentPeriodStart?: string;
   holdDate?: string;
+  holdReason?: string;
+  holdUntil?: string;
 }
 
 export interface Comment {
@@ -208,6 +210,8 @@ export interface Retainership {
   approvedBy?: string;
   approvedAt?: string;
   holdDate?: string;
+  holdReason?: string;
+  holdUntil?: string;
   rejectedById?: string;
   rejectedBy?: string;
   rejectedAt?: string;

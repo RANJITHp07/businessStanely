@@ -135,6 +135,9 @@ export async function updateRecurringTaskSchedule(taskId: string) {
         completed: false,
         progress: 0,
         status: "To Do",
+        holdDate: null,
+        holdReason: null,
+        holdUntil: null,
         active: true,
         recurring: null,
         recurringType: null,
@@ -227,6 +230,9 @@ export async function updateRecurringTaskSchedule(taskId: string) {
       completed: false,
       progress: 0,
       status: "To Do",
+      holdDate: null,
+      holdReason: null,
+      holdUntil: null,
       active: true,
     },
   });
@@ -236,8 +242,8 @@ export async function updateRecurringTaskSchedule(taskId: string) {
 
 // Update due dates for tasks in "Hold" status
 export async function updateHoldTasks() {
-  // No dueDate filter: an undated task still has to come back off hold after
-  // 10 days. Filtering on dueDate left such tasks stuck in Hold forever.
+  // No dueDate filter: an undated task still has to come back off hold.
+  // Filtering on dueDate left such tasks stuck in Hold forever.
   const holdTasks = await prisma.task.findMany({
     where: { status: "Hold" },
   });
@@ -251,7 +257,7 @@ export async function updateHoldTasks() {
 
       // Tasks held before holdDate was stamped unconditionally have none, so
       // the resume clock could never start. Start it now.
-      if (!task.holdDate) {
+      if (!task.holdDate && !task.holdUntil) {
         const stamped = await prisma.task.update({
           where: { id: task.id },
           data: { holdDate: new Date() },
@@ -260,30 +266,27 @@ export async function updateHoldTasks() {
         continue;
       }
 
-      // Auto-resume: if task has been on hold for 10+ days, move to "To Do" (New Tasks)
-      if (task.holdDate) {
-        const holdStart = new Date(task.holdDate);
-        holdStart.setHours(0, 0, 0, 0);
-        const daysOnHold = Math.floor(
-          (today.getTime() - holdStart.getTime()) / (1000 * 60 * 60 * 24),
-        );
+      // Resume on the chosen day. Tasks held before holdUntil existed keep the
+      // old rule: back after 10 days.
+      const resumeAt = task.holdUntil
+        ? new Date(task.holdUntil)
+        : new Date(task.holdDate!.getTime() + 10 * 24 * 60 * 60 * 1000);
 
-        if (daysOnHold >= 10) {
-          const resumedTask = await prisma.task.update({
-            where: { id: task.id },
-            data: {
-              status: "To Do",
-              active:true,
-              holdDate: null,
-              holdDaysLeft: null,
-            },
-          });
-          updatedTasks.push(resumedTask);
-          console.log(
-            `✅ Auto-resumed task ${task.id} after ${daysOnHold} days on hold.`,
-          );
-          continue;
-        }
+      if (resumeAt < startOfNextBusinessDay()) {
+        const resumedTask = await prisma.task.update({
+          where: { id: task.id },
+          data: {
+            status: "To Do",
+            active: true,
+            holdDate: null,
+            holdReason: null,
+            holdUntil: null,
+            holdDaysLeft: null,
+          },
+        });
+        updatedTasks.push(resumedTask);
+        console.log(`✅ Auto-resumed task ${task.id} from hold.`);
+        continue;
       }
 
       // A held task's deadline slips one day per day on hold, so the time it

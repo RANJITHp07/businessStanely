@@ -76,6 +76,7 @@ import {
 } from "@/components/DailyTrackCell";
 import { DailyTrackForm } from "@/components/DailyTrackForm";
 import { DailyTrackList } from "@/components/DailyTrackList";
+import { HoldTaskDialog, type HoldDetails } from "@/components/HoldTaskDialog";
 import { CommentEditor } from "@/components/CommentEditor";
 import { FormattedComment } from "@/components/FormattedComment";
 
@@ -114,6 +115,8 @@ interface Task {
   nextDueDate?: string;
   triggerDate?: string;
   holdDate?: string;
+  holdReason?: string;
+  holdUntil?: string;
   client: {
     id: string;
     clientType: string;
@@ -269,6 +272,7 @@ export default function TaskDetails() {
   const taskRef = useRef<Task | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isHoldDialogOpen, setIsHoldDialogOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("comments");
   const [newComment, setNewComment] = useState("");
   const [isClientUpdateInteraction, setIsClientUpdateInteraction] = useState(false);
@@ -695,8 +699,12 @@ export default function TaskDetails() {
     return dueDate.toISOString();
   };
 
-  const handleStatusChange = async (newStatus: string) => {
+  const handleStatusChange = async (newStatus: string, hold?: HoldDetails) => {
     if (!task) return;
+    if (newStatus === "Hold" && !hold) {
+      setIsHoldDialogOpen(true);
+      return;
+    }
     const prevTask = { ...task };
     const map = task.statusProgressMap || {};
     const isCompleted = newStatus === "Completed";
@@ -727,6 +735,7 @@ export default function TaskDetails() {
         },
         body: JSON.stringify({
           status: newStatus,
+          ...hold,
           progress: restoredProgress,
           statusProgressMap: { ...map, [newStatus]: restoredProgress },
           dueDate: updatedDueDate,
@@ -734,6 +743,25 @@ export default function TaskDetails() {
       });
 
       if (response.ok) {
+        if (hold) {
+          const until = format(new Date(hold.holdUntil), "dd MMM yyyy");
+          const commentResponse = await fetch("/api/comments", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              taskId: task.id,
+              content: `[NORMAL] Moved to Hold: ${hold.holdReason}. Returns to New Tasks on ${until}.`,
+            }),
+          });
+          if (commentResponse.ok) {
+            const holdComment = await commentResponse.json();
+            setTask((prev) =>
+              prev ? { ...prev, comments: [holdComment, ...(prev.comments || [])] } : prev,
+            );
+          } else {
+            console.error("Failed to log hold reason");
+          }
+        }
         const data = await response.json();
         setTask((prevTaskState) => ({
           ...prevTaskState!,
@@ -1197,7 +1225,7 @@ export default function TaskDetails() {
                   <Label htmlFor="status">Status</Label>
                   <Select
                     value={task.status}
-                    onValueChange={handleStatusChange}
+                    onValueChange={(value) => handleStatusChange(value)}
                   >
                     <SelectTrigger id="status" className="w-full">
                       <SelectValue />
@@ -1301,6 +1329,14 @@ export default function TaskDetails() {
       </div>
 
       {/* Tabs */}
+      <HoldTaskDialog
+        open={isHoldDialogOpen}
+        onCancel={() => setIsHoldDialogOpen(false)}
+        onConfirm={(hold) => {
+          setIsHoldDialogOpen(false);
+          handleStatusChange("Hold", hold);
+        }}
+      />
       <Tabs
         value={activeTab}
         onValueChange={setActiveTab}
@@ -1531,6 +1567,14 @@ export default function TaskDetails() {
                         <div className="text-sm text-muted-foreground">
                           {formatDateTime(task.holdDate, true)}
                         </div>
+                        {task.holdUntil && (
+                          <div className="text-sm text-muted-foreground">
+                            Returns on {format(new Date(task.holdUntil), "dd MMM yyyy")}
+                          </div>
+                        )}
+                        {task.holdReason && (
+                          <div className="text-sm text-muted-foreground">{task.holdReason}</div>
+                        )}
                       </div>
                     </div>
                   )}

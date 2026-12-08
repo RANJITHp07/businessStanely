@@ -50,6 +50,8 @@ export interface Task {
   lastCompletedDate?: string;
   nextDueDate?: string;
   holdDate?: string;
+  holdReason?: string;
+  holdUntil?: string;
   progress?: number;
   followUpRequired?: boolean;
   followUpDuration?: string; // e.g., '24hr', '48hr', '1w', 'Working'

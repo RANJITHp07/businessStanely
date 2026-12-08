@@ -442,6 +442,9 @@ model Task {
   recurringWeekDays   Int[]
   active              Boolean   @default(true)
   holdDate            DateTime?
+  holdReason          String?
+  /// Day (UTC midnight) a held task returns to To Do.
+  holdUntil           DateTime?
   holdDaysLeft        Int?
 
   triggerDate DateTime?

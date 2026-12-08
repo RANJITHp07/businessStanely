@@ -52,6 +52,7 @@ import { isAudioAttachment } from "@/lib/audioAttachment";
 import ConvertTaskDialog from "../_components/convertTaskDialog";
 import { isDailyTrackContent } from "@/lib/dailyTrack";
 import { DailyTrackList } from "@/components/DailyTrackList";
+import { HoldTaskDialog, type HoldDetails } from "@/components/HoldTaskDialog";
 import { CommentEditor } from "@/components/CommentEditor";
 import { FormattedComment } from "@/components/FormattedComment";
 
@@ -70,6 +71,7 @@ export default function TaskDetails() {
   const [comments, setComments] = useState<Comment[]>([]);
   const [loading, setLoading] = useState(true);
   const [commentsLoading, setCommentsLoading] = useState(true);
+  const [isHoldDialogOpen, setIsHoldDialogOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("comments");
   const [newComment, setNewComment] = useState("");
   const [isClientUpdateInteraction, setIsClientUpdateInteraction] = useState(false);
@@ -657,8 +659,12 @@ export default function TaskDetails() {
     { value: "1w", label: "1 Week Duration" },
   ];
 
-  const handleStatusChange = async (newStatus: string) => {
+  const handleStatusChange = async (newStatus: string, hold?: HoldDetails) => {
     if (!taskData) return;
+    if (newStatus === "Hold" && !hold) {
+      setIsHoldDialogOpen(true);
+      return;
+    }
     const prevTask = { ...taskData };
     const restoredProgress = newStatus === "Completed" ? 100 : (newStatus === "In Progress" ? 30 : 0);
 
@@ -677,11 +683,32 @@ export default function TaskDetails() {
         },
         body: JSON.stringify({
           status: newStatus,
+          ...hold,
           progress: restoredProgress,
         }),
       });
 
       if (response.ok) {
+        if (hold) {
+          const until = format(new Date(hold.holdUntil), "dd MMM yyyy");
+          const commentResponse = await fetch("/api/comments", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              taskId: id,
+            authorId:
+                currentUser?.id ??
+                JSON.parse(localStorage.getItem("user") || localStorage.getItem("agent") || "{}").id,
+              content: `[NORMAL] Moved to Hold: ${hold.holdReason}. Returns to New Tasks on ${until}.`,
+            }),
+          });
+          if (commentResponse.ok) {
+            const holdComment = await commentResponse.json();
+            setComments((prev) => [holdComment, ...prev]);
+          } else {
+            console.error("Failed to log hold reason");
+          }
+        }
         const data = await response.json();
         setTaskData((prevTaskState) => ({
           ...prevTaskState!,
@@ -1039,7 +1066,7 @@ export default function TaskDetails() {
                   <Label htmlFor="status">Status</Label>
                   <Select
                     value={taskData.status}
-                    onValueChange={handleStatusChange}
+                    onValueChange={(value) => handleStatusChange(value)}
                     disabled={isDeleted}
                   >
                     <SelectTrigger id="status" className="w-full">
@@ -1268,6 +1295,14 @@ export default function TaskDetails() {
       </div>
 
       {/* Tabs */}
+      <HoldTaskDialog
+        open={isHoldDialogOpen}
+        onCancel={() => setIsHoldDialogOpen(false)}
+        onConfirm={(hold) => {
+          setIsHoldDialogOpen(false);
+          handleStatusChange("Hold", hold);
+        }}
+      />
       <Tabs
         value={activeTab}
         onValueChange={setActiveTab}
@@ -1602,6 +1637,14 @@ export default function TaskDetails() {
                         <div className="text-sm text-muted-foreground">
                           {formatDateTime(taskData.holdDate, true)}
                         </div>
+                        {taskData.holdUntil && (
+                          <div className="text-sm text-muted-foreground">
+                            Returns on {format(new Date(taskData.holdUntil), "dd MMM yyyy")}
+                          </div>
+                        )}
+                        {taskData.holdReason && (
+                          <div className="text-sm text-muted-foreground">{taskData.holdReason}</div>
+                        )}
                       </div>
                     </div>
                   )}

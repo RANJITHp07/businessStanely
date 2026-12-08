@@ -293,6 +293,20 @@ export async function PUT(
       );
     }
 
+    // Entering Hold needs a reason and the day the task comes back.
+    if (
+      body.status === "Hold" &&
+      task.status !== "Hold" &&
+      (typeof body.holdReason !== "string" ||
+        !body.holdReason.trim() ||
+        !(new Date(body.holdUntil).getTime() > Date.now()))
+    ) {
+      return NextResponse.json(
+        { error: "A hold reason and a future return date are required" },
+        { status: 400 },
+      );
+    }
+
     // Enforce mutual exclusivity for followUpDuration and statusCheckDuration
     let { followUpDuration, statusCheckDuration } = body;
     if (
@@ -321,6 +335,9 @@ export async function PUT(
       updatedAt: new Date(),
       ...followUpTimer(task, { ...body, followUpDuration }),
     };
+    // Written only when the task enters or leaves Hold, below.
+    delete updateData.holdReason;
+    delete updateData.holdUntil;
     // Only allow statusProgressMap if present
     if (body.statusProgressMap !== undefined) {
       updateData.statusProgressMap = body.statusProgressMap;
@@ -349,12 +366,16 @@ export async function PUT(
     // requiring a dueDate left undated tasks unresumable.
     if (body.status === "Hold" && task.status !== "Hold") {
       updateData.holdDate = new Date();
+      updateData.holdReason = body.holdReason.trim();
+      updateData.holdUntil = new Date(body.holdUntil);
     } else if (
       body.status !== undefined &&
       body.status !== "Hold" &&
       task.status === "Hold"
     ) {
       updateData.holdDate = null;
+      updateData.holdReason = null;
+      updateData.holdUntil = null;
       updateData.holdDaysLeft = null;
     }
     // `recurring` (the interval) and `recurringType` (its unit) only mean

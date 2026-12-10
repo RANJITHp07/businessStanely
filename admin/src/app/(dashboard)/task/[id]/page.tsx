@@ -1026,7 +1026,7 @@ export default function TaskDetails() {
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="follow-up-duration" className="text-sm font-medium cursor-pointer">
-                    Instance
+                    Follow-up
                   </Label>
                   <Select
                     value={taskData.followUpDuration || "Working"}

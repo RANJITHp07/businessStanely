@@ -63,6 +63,12 @@ const priorities = ["All Priorities", "Low", "Medium", "High"]
 const statuses = ["All Status", "To Do", "In Progress", "Followups", "Hold", "Completed", "Abandoned"]
 const durations = ["24hr", "48hr", "1w"]
 
+const durationStyles: Record<string, { label: string; row: string; badge: string }> = {
+  "24hr": { label: "24 hr", row: "bg-blue-100/70 border-l-4 border-l-blue-500", badge: "bg-blue-600 text-white" },
+  "48hr": { label: "48 hr", row: "bg-amber-100/70 border-l-4 border-l-amber-500", badge: "bg-amber-500 text-white" },
+  "1w": { label: "1 week", row: "bg-purple-100/70 border-l-4 border-l-purple-500", badge: "bg-purple-600 text-white" },
+};
+
 export default function TasksTable() {
   const [tasks, setTasks] = useState<Task[] | null>(null)
   const [loading, setLoading] = useState(true)
@@ -885,14 +891,16 @@ export default function TasksTable() {
                           <TableRow
                             key={task.id}
                             onClick={() => router.push(`/task/${task.id}`)}
-                            className={`cursor-pointer hover:bg-muted/50 ${isOverdue(task.dueDate, task.status) ? "bg-red-50" :
-                              task.followUpDuration && task.followUpDuration !== 'Working' ? "bg-blue-50" :
-                                task.statusCheckDuration && task.statusCheckDuration !== 'Working' ? "bg-green-50" : ""
-                              }`}
+                            className={`cursor-pointer hover:bg-muted/50 ${durationStyles[task.followUpDuration ?? ""]?.row ?? ""} ${isOverdue(task.dueDate, task.status) ? "bg-red-50" : ""}`}
                           >
                             <TableCell className="overflow-hidden">
                               <div className="space-y-1">
                                 <div className="font-medium truncate" title={task.title}>{task.title}</div>
+                                {durationStyles[task.followUpDuration ?? ""] && (
+                                  <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${durationStyles[task.followUpDuration ?? ""].badge}`}>
+                                    {durationStyles[task.followUpDuration ?? ""].label}
+                                  </span>
+                                )}
                                 {task.category && (
                                   <div className="text-xs mt-1 flex flex-wrap items-center gap-1">
                                     <span className="inline-block px-2 py-1 rounded bg-blue-100 text-blue-800 border border-blue-200">

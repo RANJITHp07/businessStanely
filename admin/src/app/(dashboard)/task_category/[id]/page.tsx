@@ -67,7 +67,7 @@ function statusKey(s?: string) {
 const STATUS_SECTIONS = [
     { label: "New Task", key: "todo", status: "To Do" },
     { label: "In Progress", key: "inprogress", status: "In Progress" },
-    { label: "Followups", key: "followup", status: "Followups" },
+    { label: "Instances", key: "followup", status: "Instances" },
     { label: "Hold", key: "hold", status: "Hold" },
     { label: "Completed", key: "completed", status: "Completed" },
 ] as const

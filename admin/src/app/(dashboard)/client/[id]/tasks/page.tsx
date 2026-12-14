@@ -70,7 +70,7 @@ function sectionLabelToStatus(label: string) {
   const l = label.toLowerCase();
   if (l.includes("progress")) return "In Progress";
   if (l.includes("completed")) return "Completed";
-  if (l.includes("followup")) return "Followups";
+  if (l.includes("instance")) return "Instances";
   if (l.includes("hold")) return "Hold";
   return "To Do";
 }
@@ -228,7 +228,7 @@ function SectionTable({
       <div className="flex items-center gap-4 min-w-0">
         <div className="w-[96px] h-auto hidden md:flex items-center justify-center self-stretch flex-shrink-0 bg-white rounded-lg py-6 px-2">
           <span
-            className={`block rotate-[-90deg] origin-center ${label.toLowerCase().includes("followup") ? "w-[230px] text-center whitespace-normal leading-tight" : "whitespace-nowrap"} tracking-widest font-semibold select-none text-[24px] ${labelColor}`}
+            className={`block rotate-[-90deg] origin-center ${label.toLowerCase().includes("instance") ? "w-[230px] text-center whitespace-normal leading-tight" : "whitespace-nowrap"} tracking-widest font-semibold select-none text-[24px] ${labelColor}`}
           >
             {heading}
           </span>
@@ -500,10 +500,10 @@ function TaskSections({
         viewMoreHref={taskListHref("In Progress")}
       />
       <SectionTable
-        label="Followups"
+        label="Instances"
         count={sectionCounts.followup ?? 0}
         tasks={tasks.filter((t) => taskSection(t) === "followup").slice(0, 3)}
-        viewMoreHref={taskListHref("Followups")}
+        viewMoreHref={taskListHref("Instances")}
       />
       <SectionTable label="Hold" count={sectionCounts.hold ?? 0} tasks={tasksHold.slice(0, 3)} viewMoreHref={taskListHref("Hold")} />
       {future && (

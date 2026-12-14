@@ -232,7 +232,7 @@ export default function Dashboard() {
                     <TableHead className="text-xs font-semibold">Task</TableHead>
                     <TableHead className="text-xs font-semibold">Client</TableHead>
                     <TableHead className="text-xs font-semibold">{referenceLabel}</TableHead>
-                    {showFollowUp && <TableHead className="text-xs font-semibold">Follow-up</TableHead>}
+                    {showFollowUp && <TableHead className="text-xs font-semibold">Instance</TableHead>}
                     {showClientUpdate && <TableHead className="text-xs font-semibold">Client Update</TableHead>}
                   </TableRow>
                 </TableHeader>
@@ -545,7 +545,7 @@ export default function Dashboard() {
             <Card className="border-l-4 border-l-purple-500">
               <CardContent className="p-4 flex items-center justify-between">
                 <div>
-                  <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Follow-up Issues</p>
+                  <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Instance Issues</p>
                   <p className="text-2xl font-bold mt-0.5">{slaData.followUpStatusNotDoneTasks.length}</p>
                 </div>
                 <div className="h-10 w-10 rounded-full bg-purple-50 flex items-center justify-center shrink-0">
@@ -571,7 +571,7 @@ export default function Dashboard() {
             <div className="flex-1 min-w-0">
               {renderSlaTable(
                 "Touchbased Not Yet",
-                "All Tasks other than Followups has to be Touchbased once every day. ",
+                "All Tasks other than Instances has to be Touchbased once every day. ",
                 slaData.notTouchedTasks,
                 "border-l-amber-500",
               )}
@@ -593,8 +593,8 @@ export default function Dashboard() {
           <div className="flex flex-col lg:flex-row gap-6 items-start">
             <div className="flex-1 min-w-0">
               {renderSlaTable(
-                "Follow-up & Status Not Done (24/48hrs /1-Week)",
-                "All Task has to be updated based on the Periodicity of Followup&StatusCheck",
+                "Instance & Status Not Done (24/48hrs /1-Week)",
+                "All Task has to be updated based on the Periodicity of Instance&StatusCheck",
                 slaData.followUpStatusNotDoneTasks,
                 "border-l-purple-500",
               )}

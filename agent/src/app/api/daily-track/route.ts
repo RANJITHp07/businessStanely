@@ -122,7 +122,7 @@ export async function POST(req: NextRequest) {
     // already moved the task back to the group, so it no longer "needs" one.
     if (!existing && !needsDayTrackOn(task)) {
       return NextResponse.json(
-        { error: "This follow-up task does not need a day track today" },
+        { error: "This instance task does not need a day track today" },
         { status: 400 },
       );
     }

@@ -1186,7 +1186,7 @@ export default function TaskDetails() {
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 items-center gap-4 md:gap-6 p-0 md:p-4 bg-muted/30 rounded-lg">
                 <div className="flex items-center space-x-2">
                   <Label htmlFor="follow-up-duration" className="text-sm font-medium cursor-pointer">
-                    Follow-up
+                    Instance
                   </Label>
                   <Select
                     value={task.followUpDuration || "Working"}
@@ -2003,7 +2003,7 @@ export default function TaskDetails() {
                 />
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  Day track can be added only on In Progress tasks assigned to you. A 24hr, 48hr or 1w follow-up needs one only on its due day.
+                  Day track can be added only on In Progress tasks assigned to you. A 24hr, 48hr or 1w instance needs one only on its due day.
                 </p>
               )}
               <Separator />

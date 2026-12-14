@@ -60,7 +60,7 @@ import ServiceFilter from "./serviceFilter"
 import ConvertTaskDialog from "./convertTaskDialog"
 
 const priorities = ["All Priorities", "Low", "Medium", "High"]
-const statuses = ["All Status", "To Do", "In Progress", "Followups", "Hold", "Completed", "Abandoned"]
+const statuses = ["All Status", "To Do", "In Progress", "Instances", "Hold", "Completed", "Abandoned"]
 const durations = ["24hr", "48hr", "1w"]
 
 const durationStyles: Record<string, { label: string; row: string; badge: string }> = {
@@ -586,7 +586,7 @@ export default function TasksTable() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label>Follow Up Duration</Label>
+                    <Label>Instance Duration</Label>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button variant="outline" className="w-full justify-between">
@@ -595,7 +595,7 @@ export default function TasksTable() {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent className="w-56">
-                        <DropdownMenuLabel>Filter by follow up duration</DropdownMenuLabel>
+                        <DropdownMenuLabel>Filter by instance duration</DropdownMenuLabel>
                         <DropdownMenuSeparator />
                         <DropdownMenuCheckboxItem
                           checked={selectedFollowUpDurations.length === 0}

@@ -1026,7 +1026,7 @@ export default function TaskDetails() {
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="follow-up-duration" className="text-sm font-medium cursor-pointer">
-                    Follow-up
+                    Instance
                   </Label>
                   <Select
                     value={taskData.followUpDuration || "Working"}
@@ -1571,7 +1571,7 @@ export default function TaskDetails() {
                           ) : (
                             <Clock className="h-3 w-3 text-gray-400" />
                           )}
-                          Followups
+                          Instances
                         </span>
                         <span
                           className={`font-medium ${taskData.followUpRequired
@@ -1695,7 +1695,7 @@ export default function TaskDetails() {
                 <CardContent className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="follow-up-duration" className="text-sm font-medium cursor-pointer">
-                      Follow-up Required
+                      Instance Required
                     </Label>
                     <Select
                       value={taskData.followUpDuration || "Working"}

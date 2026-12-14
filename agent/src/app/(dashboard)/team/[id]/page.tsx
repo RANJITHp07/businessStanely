@@ -141,7 +141,7 @@ function formatDateDMY(dateString?: string) {
 
 // The Performance Stats row a task counts under: its status, or the group.
 function statBucket(task: { status?: string | null; followUpDuration?: string | null; active?: boolean | null }) {
-  return taskSection(task) === "followup" ? "Followups" : task.status;
+  return taskSection(task) === "followup" ? "Instances" : task.status;
 }
 
 function statusKey(s?: string) {
@@ -157,7 +157,7 @@ function sectionLabelToStatus(label: string) {
   const l = label.toLowerCase();
   if (l.includes("progress")) return "In Progress";
   if (l.includes("completed")) return "Completed";
-  if (l.includes("followup")) return "Followups";
+  if (l.includes("instance")) return "Instances";
   if (l.includes("hold")) return "Hold";
   return "To Do";
 }
@@ -236,7 +236,7 @@ function SectionTable({
         {/* Rotated label column shown on md+ */}
         <div className="w-[96px] h-auto hidden md:flex items-center justify-center self-stretch flex-shrink-0 bg-white rounded-lg py-6 px-2">
           <span
-            className={`block rotate-[-90deg] origin-center ${label.toLowerCase().includes("followup") ? "w-[230px] text-center whitespace-normal leading-tight" : "whitespace-nowrap"} tracking-widest font-semibold select-none text-[24px] ${labelColor}`}
+            className={`block rotate-[-90deg] origin-center ${label.toLowerCase().includes("instance") ? "w-[230px] text-center whitespace-normal leading-tight" : "whitespace-nowrap"} tracking-widest font-semibold select-none text-[24px] ${labelColor}`}
           >
             {heading}
           </span>
@@ -1108,7 +1108,7 @@ export default function AgentDetails() {
                       "Completed",
                       "To Do",
                       "In Progress",
-                      "Followups",
+                      "Instances",
                       "Hold"
                     ].map((status) => (
                       <div className="flex justify-between items-center" key={status}>
@@ -1233,7 +1233,7 @@ export default function AgentDetails() {
                         agentId={id}
                       />
                       <SectionTable
-                        label="Followups"
+                        label="Instances"
                         tasks={agentTasks.filter((t) => taskSection(t) === "followup").slice(0, 3)}
                         count={agentTasks.filter((t) => taskSection(t) === "followup").length}
                         agentId={id}
@@ -1280,7 +1280,7 @@ export default function AgentDetails() {
                         retainershipTasks={true}
                       />
                       <SectionTable
-                        label="Followups"
+                        label="Instances"
                         tasks={agentRetainershipTasks.filter((t) => taskSection(t) === "followup").slice(0, 3)}
                         count={agentRetainershipTasks.filter((t) => taskSection(t) === "followup").length}
                         agentId={id}

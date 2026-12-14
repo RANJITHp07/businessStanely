@@ -685,7 +685,7 @@ export default function RetainershipTable() {
                                     retainershipTasks={true}
                                 />
                                 <SectionTable
-                                    label="Followups"
+                                    label="Instances"
                                     count={myRetainerships.sectionCounts.followup ?? 0}
                                     tasks={myRetainerships.sections.followup || []}
                                     retainershipTasks={true}
@@ -737,7 +737,7 @@ export default function RetainershipTable() {
                                     retainershipTasks={true}
                                 />
                                 <SectionTable
-                                    label="Followups"
+                                    label="Instances"
                                     count={teamRetainerships.sectionCounts.followup ?? 0}
                                     tasks={teamRetainerships.sections.followup || []}
                                     retainershipTasks={true}

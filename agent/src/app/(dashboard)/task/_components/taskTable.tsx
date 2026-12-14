@@ -82,7 +82,7 @@ import {
 } from "@/components/DailyTrackCell";
 
 const priorities = ["All Priorities", "Low", "Medium", "High"];
-const statuses = ["All Status", "To Do", "In Progress", "Followups", "Hold", "Completed", "Abandoned"];
+const statuses = ["All Status", "To Do", "In Progress", "Instances", "Hold", "Completed", "Abandoned"];
 const durations = ["24hr", "48hr", "1w"];
 
 const durationStyles: Record<string, { label: string; row: string; badge: string }> = {
@@ -125,7 +125,7 @@ export default function TasksTable() {
     if (k.includes("progress") || k.includes("inprogress"))
       return "In Progress";
     if (k.includes("completed")) return "Completed";
-    if (k.includes("followup")) return "Followups";
+    if (k.includes("followup") || k.includes("instance")) return "Instances";
     if (k.includes("hold")) return "Hold";
     if (k.includes("abandoned")) return "Abandoned";
     // Fallback: title-case the provided value
@@ -242,7 +242,7 @@ export default function TasksTable() {
     const matchesPriority =
       selectedPriorities.length === 0 ||
       selectedPriorities.map((p) => p.toLowerCase()).includes((task.priority || "").toLowerCase());
-    // "Followups" is a group, not a stored status: its tasks stay In Progress,
+    // "Instances" is a group, not a stored status: its tasks stay In Progress,
     // so "In Progress" alone leaves them out, the same split the server makes.
     const inGroup = isInFollowUpGroup(task);
     const matchesStatus =
@@ -620,7 +620,7 @@ export default function TasksTable() {
                     </div>
 
                     <div className="space-y-2">
-                      <Label>Follow Up Duration</Label>
+                      <Label>Instance Duration</Label>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button variant="outline" className="w-full justify-between">
@@ -629,7 +629,7 @@ export default function TasksTable() {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent className="w-56">
-                          <DropdownMenuLabel>Filter by follow up duration</DropdownMenuLabel>
+                          <DropdownMenuLabel>Filter by instance duration</DropdownMenuLabel>
                           <DropdownMenuSeparator />
                           <DropdownMenuCheckboxItem
                             checked={selectedFollowUpDurations.length === 0}

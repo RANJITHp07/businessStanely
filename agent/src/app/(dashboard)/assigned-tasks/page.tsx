@@ -115,7 +115,7 @@ export default function AssignedTasksPage() {
             setSections(next.sections);
             setSectionCounts(next.sectionCounts);
           }} />
-          <SectionTable label="Followups" count={sectionCounts.followup} tasks={sections.followup ?? []} assignedByMe />
+          <SectionTable label="Instances" count={sectionCounts.followup} tasks={sections.followup ?? []} assignedByMe />
           <SectionTable label="Hold" count={sectionCounts.hold} tasks={sections.hold ?? []} assignedByMe />
           <SectionTable label="Completed" count={sectionCounts.completed} tasks={sections.completed ?? []} assignedByMe />
         </div>

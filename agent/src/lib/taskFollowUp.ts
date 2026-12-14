@@ -1,4 +1,4 @@
-// The "Followups" group. It is not a task status: a task belongs
+// The "Instances" group. It is not a task status: a task belongs
 // to the group while it is In Progress on a 24hr/48hr/1w "Instance"
 // (Task.followUpDuration), and its stored status stays In Progress. The Instance
 // only changes when someone changes it. Task.followUpUntil is the next day the
@@ -12,7 +12,7 @@
 
 import { istDateKey, istDayRange } from "./dailyTrack";
 
-export const FOLLOW_UP_GROUP = "Followups";
+export const FOLLOW_UP_GROUP = "Instances";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;

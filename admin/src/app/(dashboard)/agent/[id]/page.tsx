@@ -2251,14 +2251,14 @@ export default function AgentDetails() {
                   <ProspectTable
                     label="New Prospects"
                     prospects={agentLeads.filter((p) => p.status === "New").slice(0, 5)}
-                    statusFilter="New"
+                    statusFilter="New" totalCount={leadSummary.statusCounts["New"] ?? 0}
                     assignedId={id}
                   />
 
                   <ProspectTable
                     label="In Progress Prospects"
                     prospects={agentLeads.filter((p) => p.status === "In Progress").slice(0, 5)}
-                    statusFilter="In Progress"
+                    statusFilter="In Progress" totalCount={leadSummary.statusCounts["In Progress"] ?? 0}
                     assignedId={id}
 
                   />
@@ -2268,7 +2268,7 @@ export default function AgentDetails() {
                     prospects={agentLeads
                       .filter((p) => p.status === "Relevant but not Now")
                       .slice(0, 5)}
-                    statusFilter="Relevant but not Now"
+                    statusFilter="Relevant but not Now" totalCount={leadSummary.statusCounts["Relevant but not Now"] ?? 0}
                     assignedId={id}
 
                   />
@@ -2276,7 +2276,7 @@ export default function AgentDetails() {
                   <ProspectTable
                     label="Career Prospects"
                     prospects={agentLeads.filter((p) => p.status === "Career").slice(0, 5)}
-                    statusFilter="Career"
+                    statusFilter="Career" totalCount={leadSummary.statusCounts["Career"] ?? 0}
                     assignedId={id}
 
                   />
@@ -2284,7 +2284,7 @@ export default function AgentDetails() {
                   <ProspectTable
                     label="Not Relevant Prospects"
                     prospects={agentLeads.filter((p) => p.status === "Not Relevant").slice(0, 5)}
-                    statusFilter="Not Relevant"
+                    statusFilter="Not Relevant" totalCount={leadSummary.statusCounts["Not Relevant"] ?? 0}
                     assignedId={id}
 
                   />
@@ -2315,19 +2315,19 @@ export default function AgentDetails() {
                 </Card>
               ) : (
                 <div className="space-y-[40px]">
-                  <ProspectsTable label="New Opportunity" prospects={agentOpportunities.filter((prospect) => prospect.status == "New Opportunity").slice(0, 5)} statusFilter="New Opportunity" assignedId={id} />
+                  <ProspectsTable label="New Opportunity" prospects={agentOpportunities.filter((prospect) => prospect.status == "New Opportunity").slice(0, 5)} statusFilter="New Opportunity" totalCount={opportunitySummary.statusCounts["New Opportunity"] ?? 0} assignedId={id} />
 
-                  <ProspectsTable label="Proposal Issued" prospects={agentOpportunities.filter((prospect) => prospect.status == "Proposal Issued").slice(0, 5)} statusFilter="Proposal Issued" assignedId={id} />
+                  <ProspectsTable label="Proposal Issued" prospects={agentOpportunities.filter((prospect) => prospect.status == "Proposal Issued").slice(0, 5)} statusFilter="Proposal Issued" totalCount={opportunitySummary.statusCounts["Proposal Issued"] ?? 0} assignedId={id} />
                   <ProspectsTable
                     label="Closed as Won Prospects"
                     prospects={agentOpportunities.filter((prospect) => prospect.status == "Closed as Won").slice(0, 5)}
-                    statusFilter="Closed as Won"
+                    statusFilter="Closed as Won" totalCount={opportunitySummary.statusCounts["Closed as Won"] ?? 0}
                     assignedId={id}
                   />
                   <ProspectsTable
                     label="Closed as Loss Prospects"
                     prospects={agentOpportunities.filter((prospect) => prospect.status == "Closed as Loss").slice(0, 5)}
-                    statusFilter="Closed as Loss"
+                    statusFilter="Closed as Loss" totalCount={opportunitySummary.statusCounts["Closed as Loss"] ?? 0}
                     assignedId={id}
                   />
                 </div>

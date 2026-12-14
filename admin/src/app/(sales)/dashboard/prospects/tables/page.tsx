@@ -88,9 +88,10 @@ const formatDate = (dateString: string | undefined) => {
     })
 }
 
-export function ProspectTable({ label, prospects: allProspects, statusFilter, assignedId }: { label: string; prospects: any[]; statusFilter: string; assignedId?: string }) {
-    // The full list comes in so the label can show the real total; the table lists the newest 5.
-    const total = allProspects.length
+export function ProspectTable({ label, prospects: allProspects, statusFilter, assignedId, totalCount }: { label: string; prospects: any[]; statusFilter: string; assignedId?: string, totalCount?: number }) {
+    // The table lists the newest 5. The label shows totalCount when the caller only
+    // holds some of the rows, else the length of the full list.
+    const total = totalCount ?? allProspects.length
     const prospects = allProspects.slice(0, 5)
 
     const router = useRouter()

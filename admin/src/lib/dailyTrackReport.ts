@@ -36,7 +36,7 @@ const CLIENT_NAME_SELECT = {
 /**
  * Every In Progress task with its assigned agent's day track note for the IST
  * day `dateKey` (null when there is none), plus the agents those tasks belong to.
- * Tasks in the Followups group (48hr/1w Instance) are listed only on the days
+ * Tasks in the Followups group (24hr/48hr/1w Instance) are listed only on the days
  * their cycle needs a day track.
  *
  * Status is read as it is now, not as it was on `dateKey`, so a past date

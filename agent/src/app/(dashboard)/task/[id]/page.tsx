@@ -2003,7 +2003,7 @@ export default function TaskDetails() {
                 />
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  Day track can be added only on In Progress tasks assigned to you. A 48hr or 1w follow-up needs one only on its due day.
+                  Day track can be added only on In Progress tasks assigned to you. A 24hr, 48hr or 1w follow-up needs one only on its due day.
                 </p>
               )}
               <Separator />

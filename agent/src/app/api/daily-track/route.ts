@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
 /**
  * Saves today's day track note on a task. One note per task per IST day: a
  * second save the same day rewrites that note instead of adding another. On a
- * 48hr/1w follow-up the first save also restarts the wait (Task.followUpUntil),
+ * 24hr/48hr/1w follow-up the first save also restarts the wait (Task.followUpUntil),
  * so the task moves from In Progress back to the Followups group at once.
  */
 export async function POST(req: NextRequest) {
@@ -143,7 +143,7 @@ export async function POST(req: NextRequest) {
           select: { id: true, taskId: true, content: true, updatedAt: true },
         });
 
-    // First note of the day on a follow-up: start the 48hr/1w wait over, so
+    // First note of the day on a follow-up: start the 24hr/48hr/1w wait over, so
     // the task returns to the Followups group now rather than tomorrow.
     // updatedAt is kept: moving the cycle on is not an edit to the task.
     let followUpUntil = task.followUpUntil;

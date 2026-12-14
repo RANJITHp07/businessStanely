@@ -1,11 +1,11 @@
 // The "Followups" group. It is not a task status: a task belongs
-// to the group while it is In Progress on a 48hr/1w "Instance"
+// to the group while it is In Progress on a 24hr/48hr/1w "Instance"
 // (Task.followUpDuration), and its stored status stays In Progress. The Instance
 // only changes when someone changes it. Task.followUpUntil is the next day the
 // task is due: for that IST day it is listed under In Progress and needs a day
 // track. Saving the day track restarts the wait from that moment, so the task
 // returns to the group at once. If no note is written, the next day it returns
-// to the group anyway until 48hr/1w later. Setting an Instance again restarts
+// to the group anyway until 24hr/48hr/1w later. Setting an Instance again restarts
 // the cycle.
 //
 // Keep this file identical in `agent/src/lib` and `admin/src/lib`.
@@ -17,6 +17,7 @@ export const FOLLOW_UP_GROUP = "Followups";
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const FOLLOW_UP_WAIT_MS: Record<string, number> = {
+  "24hr": 24 * HOUR_MS,
   "48hr": 48 * HOUR_MS,
   "1w": 7 * 24 * HOUR_MS,
 };
@@ -45,7 +46,7 @@ type GroupableTask = {
 };
 
 /**
- * On a 48hr/1w Instance, whether or not today is its due day.
+ * On a 24hr/48hr/1w Instance, whether or not today is its due day.
  * Waiting (inactive) tasks count once the cron raises them.
  */
 export function isFollowUpTask(task: GroupableTask) {
@@ -108,7 +109,7 @@ export function followUpTimer(
 
 /**
  * The new followUpUntil once a day track is saved on an Instance task: the wait
- * starts over from now, so the task leaves In Progress and is due again 48hr/1w
+ * starts over from now, so the task leaves In Progress and is due again 24hr/48hr/1w
  * later. Empty for tasks outside the Instance.
  */
 export function followUpRestart(

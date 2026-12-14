@@ -5,6 +5,7 @@ import { Task } from "@/types";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { ClipboardList, CheckCircle2, Loader2, Clock } from "lucide-react";
 import { SectionTable, StatCard } from "../my-task/page";
+import { moveToFollowUps } from "@/components/DailyTrackCell";
 
 const SECTION_LIMIT = 3;
 
@@ -109,7 +110,11 @@ export default function AssignedTasksPage() {
       ) : (
         <div className="space-y-[40px]">
           <SectionTable label="New Task" count={sectionCounts.todo} tasks={sections.todo ?? []} assignedByMe />
-          <SectionTable label="In Progress" count={sectionCounts.inprogress} tasks={sections.inprogress ?? []} assignedByMe />
+          <SectionTable label="In Progress" count={sectionCounts.inprogress} tasks={sections.inprogress ?? []} assignedByMe onTaskChanged={(taskId, patch) => {
+            const next = moveToFollowUps({ sections, sectionCounts }, taskId, patch);
+            setSections(next.sections);
+            setSectionCounts(next.sectionCounts);
+          }} />
           <SectionTable label="Followups" count={sectionCounts.followup} tasks={sections.followup ?? []} assignedByMe />
           <SectionTable label="Hold" count={sectionCounts.hold} tasks={sections.hold ?? []} assignedByMe />
           <SectionTable label="Completed" count={sectionCounts.completed} tasks={sections.completed ?? []} assignedByMe />

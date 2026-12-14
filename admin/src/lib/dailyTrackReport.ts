@@ -5,7 +5,6 @@ import {
   istDayRange,
   stripDailyTrackPrefix,
 } from "@/lib/dailyTrack";
-import { expireFollowUps } from "@/lib/followUpExpiry";
 import { needsDayTrackOn } from "@/lib/taskFollowUp";
 
 export interface DailyTrackAgent {
@@ -36,8 +35,8 @@ const CLIENT_NAME_SELECT = {
 /**
  * Every In Progress task with its assigned agent's day track note for the IST
  * day `dateKey` (null when there is none), plus the agents those tasks belong to.
- * Tasks in the Followups group (24hr/48hr/1w Instance) are listed only on the days
- * their cycle needs a day track.
+ * Tasks on a 24hr/48hr/1w Instance are listed from their due day until a note is
+ * saved.
  *
  * Status is read as it is now, not as it was on `dateKey`, so a past date
  * lists tasks that are In Progress today. Tasks created after that day are
@@ -46,8 +45,6 @@ const CLIENT_NAME_SELECT = {
 export async function buildDailyTrackReport(dateKey: string, agentId?: string) {
   const range = istDayRange(dateKey);
   if (!range) return null;
-
-  await expireFollowUps();
 
   const tasks = await prisma.task.findMany({
     where: {

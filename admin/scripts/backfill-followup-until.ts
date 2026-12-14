@@ -1,7 +1,7 @@
 // Gives tasks already in the Followups group an end to their wait. The wait counts
 // from the latest Instance audit for the task's current duration, else from when the
-// task was last updated. A wait already over is moved on to its next due day at the
-// next task read, keeping its Instance. Only tasks without a `followUpUntil` are
+// task was last updated. A wait already over leaves the task
+// due for a day track, keeping its Instance. Only tasks without a `followUpUntil` are
 // touched, so it is safe to run again.
 //
 //   npx tsx scripts/backfill-followup-until.ts             -> dry run, changes nothing
@@ -51,7 +51,7 @@ async function backfill(apply: boolean) {
 
   const summary: Record<string, number> = {};
   for (const row of plan) {
-    const key = `${row.followUpDuration} / ${row.fromAudit ? "from audit" : "from updatedAt"} / ${row.followUpUntil.getTime() < now ? "WAIT OVER, moves to next due day" : "stays in Followups"}`;
+    const key = `${row.followUpDuration} / ${row.fromAudit ? "from audit" : "from updatedAt"} / ${row.followUpUntil.getTime() < now ? "WAIT OVER, due for a day track" : "stays in Followups"}`;
     summary[key] = (summary[key] ?? 0) + 1;
   }
   console.log(summary, `total ${plan.length}`);

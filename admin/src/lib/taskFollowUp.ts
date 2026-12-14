@@ -1,12 +1,10 @@
 // The "Instances" group. It is not a task status: a task belongs
 // to the group while it is In Progress on a 24hr/48hr/1w "Instance"
 // (Task.followUpDuration), and its stored status stays In Progress. The Instance
-// only changes when someone changes it. Task.followUpUntil is the next day the
-// task is due: for that IST day it is listed under In Progress and needs a day
-// track. Saving the day track restarts the wait from that moment, so the task
-// returns to the group at once. If no note is written, the next day it returns
-// to the group anyway until 24hr/48hr/1w later. Setting an Instance again restarts
-// the cycle.
+// only changes when someone changes it. From the IST day of Task.followUpUntil the
+// task is listed under In Progress and needs a day track, and it stays there
+// until one is saved. Saving it restarts the wait from that moment, so the task
+// returns to the group at once. Setting an Instance again restarts the cycle.
 //
 // Keep this file identical in `agent/src/lib` and `admin/src/lib`.
 
@@ -15,7 +13,6 @@ import { istDateKey, istDayRange } from "./dailyTrack";
 export const FOLLOW_UP_GROUP = "Instances";
 
 const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
 const FOLLOW_UP_WAIT_MS: Record<string, number> = {
   "24hr": 24 * HOUR_MS,
   "48hr": 48 * HOUR_MS,
@@ -59,32 +56,18 @@ export function isFollowUpTask(task: GroupableTask) {
 
 /**
  * Whether a task needs a day track on the IST day `dateKey`. Tasks outside the
- * group need one every day; tasks in it only on their cycle's days. A group task
- * with no followUpUntil has no known cycle, so it stays in the day tracker rather
- * than silently never needing a note.
+ * group need one every day; tasks in it from their due day until a note moves
+ * followUpUntil on. A group task with no followUpUntil has no known due day, so
+ * it stays in the day tracker rather than silently never needing a note.
  */
 export function needsDayTrackOn(task: GroupableTask, dateKey = istDateKey()) {
   if (!isFollowUpTask(task) || !task.followUpUntil) return true;
-  const firstDay = istDateKey(new Date(task.followUpUntil));
-  const days = (Date.parse(dateKey) - Date.parse(firstDay)) / DAY_MS;
-  // Before followUpUntil today and later mean "not due yet". An earlier date can
-  // only be a past day, and the sweep has since moved followUpUntil past it.
-  if (days < 0 && dateKey >= istDateKey()) return false;
-  const cycleDays = FOLLOW_UP_WAIT_MS[task.followUpDuration || ""] / DAY_MS;
-  return ((days % cycleDays) + cycleDays) % cycleDays === 0;
+  return dateKey >= istDateKey(new Date(task.followUpUntil));
 }
 
 /** In the Followups group now: on the Instance and not on a due day. */
 export function isInFollowUpGroup(task: GroupableTask) {
   return isFollowUpTask(task) && !needsDayTrackOn(task);
-}
-
-/** followUpUntil moved on by whole cycles to today's IST day or later. */
-export function nextFollowUpDue(task: GroupableTask, now = new Date()) {
-  const due = new Date(task.followUpUntil as Date | string).getTime();
-  const today = istDayRange(istDateKey(now))!.start.getTime();
-  const cycle = FOLLOW_UP_WAIT_MS[task.followUpDuration || ""];
-  return new Date(due + Math.max(0, Math.ceil((today - due) / cycle)) * cycle);
 }
 
 /**

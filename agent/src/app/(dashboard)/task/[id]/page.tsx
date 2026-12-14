@@ -889,9 +889,9 @@ export default function TaskDetails() {
   ];
   const instanceOptions = [
     { value: "Working", label: "Normal" },
-    { value: "24hr", label: "24 Hours Duration" },
-    { value: "48hr", label: "48 Hours Duration" },
-    { value: "1w", label: "1 Week Duration" },
+    { value: "24hr", label: "24 Hours Follow-up" },
+    { value: "48hr", label: "48 Hours Follow-up" },
+    { value: "1w", label: "1 Week Follow-up" },
   ];
 
   const handleFollowUpDurationChange = async (value: string) => {

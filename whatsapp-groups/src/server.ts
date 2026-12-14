@@ -16,6 +16,7 @@ import makeWASocket, {
   useMultiFileAuthState,
   WAMessageStubType,
   type AnyMessageContent,
+  type BinaryNode,
   type Chat,
   type Contact,
   type GroupMetadata,
@@ -427,6 +428,22 @@ async function connect() {
 
   current.ev.on("creds.update", saveCreds);
 
+  // WhatsApp sends contacts' status posts as <status> stanzas, which Baileys
+  // 6.7 never acknowledges. The server then drops the whole connection with
+  // "Stream Errored (ack)", so acknowledge them here.
+  // https://github.com/WhiskeySockets/Baileys/issues/2858
+  current.ws.on("CB:status", (node: BinaryNode) => {
+    const { id, from, type, participant, recipient } = node.attrs;
+    if (!id || !from) return;
+    const attrs: Record<string, string> = { id, to: from, class: "status" };
+    if (type) attrs.type = type;
+    if (participant) attrs.participant = participant;
+    if (recipient) attrs.recipient = recipient;
+    current.sendNode({ tag: "ack", attrs }).catch((error: unknown) =>
+      LOG(`Could not acknowledge a status: ${error instanceof Error ? error.message : String(error)}`),
+    );
+  });
+
   current.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
     if (myGeneration !== generation) return;
     if (qr) {
@@ -708,7 +725,12 @@ async function send(input: SendInput) {
 
   // Audio cannot carry a caption: the text goes as its own message, which comes
   // back through the socket and reaches whatsapp-cloud as a normal echo.
-  const sent = await current.sendMessage(chatId, content, quoted ? { quoted } : {});
+  const sent = await current.sendMessage(chatId, content, quoted ? { quoted } : {}).catch((error: unknown) => {
+    // Say which send failed: WhatsApp's own error ("bad-request") does not.
+    const where = error instanceof Error ? error.stack : String(error);
+    LOG(`Send failed: ${type} to ${chatId}${quoted ? " (reply)" : ""}: ${where}`);
+    throw error;
+  });
   if (!sent?.key.id) throw httpError(502, "WhatsApp did not return a message id.");
   remember(sentByApi, sent.key.id, Date.now());
   remember(recentMessages, sent.key.id, sent);

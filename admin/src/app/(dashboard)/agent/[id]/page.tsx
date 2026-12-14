@@ -1015,6 +1015,10 @@ export default function AgentDetails() {
   const standardTasksTotal = sumSections(standardSectionCounts);
   const retainershipTasksTotal = sumSections(retainershipSectionCounts);
   const assignedTasksTotal = sumSections(assignedSectionCounts);
+  // Tab labels show open work only; completed rows stay listed in their section.
+  const standardOpenTasks = standardTasksTotal - standardSectionCounts.completed;
+  const retainershipOpenTasks = retainershipTasksTotal - retainershipSectionCounts.completed;
+  const assignedOpenTasks = assignedTasksTotal - assignedSectionCounts.completed;
 
   const transferAuditSummary =
     agent.status === "inactive" ? parseLatestTransferAudit(serviceRecords) : null;
@@ -1375,7 +1379,7 @@ export default function AgentDetails() {
               <TabsTrigger value="tasks" className="flex items-center gap-2 whitespace-nowrap">
                 <FileText className="h-4 w-4 hidden md:block" />
                 <p className="text-[10px] md:text-[12px]">
-                  Tasks ({tasksLoading ? "…" : agentTasksTotal})
+                  Tasks ({tasksLoading ? "…" : agentTasksTotal - standardSectionCounts.completed})
                 </p>
               </TabsTrigger>
             )}
@@ -1782,15 +1786,15 @@ export default function AgentDetails() {
                   <TabsList className="grid h-auto min-w-max w-full grid-cols-6">
                     <TabsTrigger value="standard-tasks" className="flex items-center gap-1 px-2 py-3 text-[10px] lg:text-sm whitespace-nowrap">
                       <FileText className="h-4 w-4 hidden lg:block flex-shrink-0" />
-                      Standard Tasks ({standardTasksTotal})
+                      Standard Tasks ({standardOpenTasks})
                     </TabsTrigger>
                     <TabsTrigger value="assigned-tasks" className="flex items-center gap-1 px-2 py-3 text-[10px] lg:text-sm whitespace-nowrap">
                       <UserCheck className="h-4 w-4 hidden lg:block flex-shrink-0" />
-                      Assigned Tasks ({assignedTasksTotal})
+                      Assigned Tasks ({assignedOpenTasks})
                     </TabsTrigger>
                     <TabsTrigger value="retainership-tasks" className="flex items-center gap-1 px-2 py-3 text-[10px] lg:text-sm whitespace-nowrap">
                       <CheckCircle className="h-4 w-4 hidden lg:block flex-shrink-0" />
-                      Retainership Tasks ({retainershipTasksTotal})
+                      Retainership Tasks ({retainershipOpenTasks})
                     </TabsTrigger>
                     <TabsTrigger value="future-triggers" className="flex items-center gap-1 px-2 py-3 text-[10px] lg:text-sm whitespace-nowrap">
                       <Clock className="h-4 w-4 hidden lg:block flex-shrink-0" />

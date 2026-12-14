@@ -39,6 +39,7 @@ import {
   type DailyTrackTaskPatch,
   moveToFollowUps,
 } from "@/components/DailyTrackCell";
+import { durationStyles } from "@/lib/durationStyles";
 
 function formatDate(dateString?: string) {
   if (!dateString) return "-";
@@ -326,6 +327,11 @@ export function SectionTable({ label, tasks, retainershipTasks, trigger, trigger
                                 >
                                   {t.title || shortId}
                                 </Link>
+                                {durationStyles[t.followUpDuration ?? ""] && (
+                                  <span className={`mt-1 inline-block w-fit rounded-full px-2 py-0.5 text-xs font-semibold ${durationStyles[t.followUpDuration ?? ""].badge}`}>
+                                    {durationStyles[t.followUpDuration ?? ""].label}
+                                  </span>
+                                )}
                                 {showDailyTrack && (
                                   <DailyTrackDueNotice
                                     task={t}
@@ -511,6 +517,11 @@ export function SectionTable({ label, tasks, retainershipTasks, trigger, trigger
                             <span className="text-xs text-muted-foreground">
                               {t.title || "-"}
                             </span>
+                            {durationStyles[t.followUpDuration ?? ""] && (
+                              <span className={`mt-1 inline-block w-fit rounded-full px-2 py-0.5 text-xs font-semibold ${durationStyles[t.followUpDuration ?? ""].badge}`}>
+                                {durationStyles[t.followUpDuration ?? ""].label}
+                              </span>
+                            )}
                             {showDailyTrack && (
                               <DailyTrackDueNotice
                                 task={t}

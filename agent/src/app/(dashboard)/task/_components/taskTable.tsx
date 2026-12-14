@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { FOLLOW_UP_GROUP, isInFollowUpGroup } from "@/lib/taskFollowUp";
+import { durationStyles } from "@/lib/durationStyles";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -84,12 +85,6 @@ import {
 const priorities = ["All Priorities", "Low", "Medium", "High"];
 const statuses = ["All Status", "To Do", "In Progress", "Instances", "Hold", "Completed", "Abandoned"];
 const durations = ["24hr", "48hr", "1w"];
-
-const durationStyles: Record<string, { label: string; row: string; badge: string }> = {
-  "24hr": { label: "24 hr", row: "bg-blue-100/70 border-l-4 border-l-blue-500", badge: "bg-blue-600 text-white" },
-  "48hr": { label: "48 hr", row: "bg-amber-100/70 border-l-4 border-l-amber-500", badge: "bg-amber-500 text-white" },
-  "1w": { label: "1 week", row: "bg-purple-100/70 border-l-4 border-l-purple-500", badge: "bg-purple-600 text-white" },
-};
 
 export default function TasksTable() {
   const router = useRouter();

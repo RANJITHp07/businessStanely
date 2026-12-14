@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/tooltip";
 import { Progress } from "@/components/ui/progress";
 import Link from "next/link";
+import { durationStyles } from "@/lib/durationStyles";
 
 function formatDate(dateString?: string) {
   if (!dateString) return "-";
@@ -298,6 +299,11 @@ export function SectionTable({
                                 >
                                   {t.title || shortId}
                                 </Link>
+                                {durationStyles[t.followUpDuration ?? ""] && (
+                                  <span className={`mt-1 inline-block w-fit rounded-full px-2 py-0.5 text-xs font-semibold ${durationStyles[t.followUpDuration ?? ""].badge}`}>
+                                    {durationStyles[t.followUpDuration ?? ""].label}
+                                  </span>
+                                )}
                                 {categoryName ? (
                                   <div className="mt-2">
                                     <span className="inline-block bg-blue-50 text-blue-600 px-2 py-1 rounded-md text-xs">
@@ -445,6 +451,11 @@ export function SectionTable({
                             <span className="text-xs text-muted-foreground">
                               {t.title || "-"}
                             </span>
+                            {durationStyles[t.followUpDuration ?? ""] && (
+                              <span className={`mt-1 inline-block w-fit rounded-full px-2 py-0.5 text-xs font-semibold ${durationStyles[t.followUpDuration ?? ""].badge}`}>
+                                {durationStyles[t.followUpDuration ?? ""].label}
+                              </span>
+                            )}
                           </div>
                           <Tooltip>
                             <TooltipTrigger asChild>

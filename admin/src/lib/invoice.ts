@@ -42,6 +42,80 @@ export const INDIAN_STATES = [
   "Other Territory",
 ] as const;
 
+/** Place of supply for foreign customers. */
+export const EXPORT_PLACE = "Outside India";
+
+export const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD", "CAD", "SAR", "CHF"] as const;
+
+export const EXPORT_TYPES = [
+  { value: "lut", label: "Under LUT (no tax)" },
+  { value: "igst", label: "With IGST payment" },
+] as const;
+
+/** Wording GST rules require on an export invoice. */
+export const EXPORT_DECLARATIONS = {
+  lut: "Supply meant for export under Letter of Undertaking without payment of integrated tax.",
+  igst: "Supply meant for export on payment of integrated tax.",
+} as const;
+
+/** Headings a template can rename, grouped as the editor shows them. */
+export const LABELS = {
+  itemNumber: "#",
+  item: "Item & Description",
+  sac: "HSN/SAC",
+  quantity: "Qty",
+  rate: "Rate",
+  gst: "GST",
+  cgst: "CGST",
+  sgst: "SGST",
+  igst: "IGST",
+  amount: "Amount",
+  billTo: "Bill To",
+  invoiceDate: "Invoice Date",
+  paymentTerms: "Terms",
+  dueDate: "Due Date",
+  reference: "Reference#",
+  placeOfSupply: "Place of Supply",
+  subTotal: "Sub Total",
+  discount: "Discount",
+  adjustment: "Adjustment",
+  total: "Total",
+  paymentMade: "Payment Made",
+  balanceDue: "Balance Due",
+  totalInWords: "Total in Words",
+  notes: "Notes",
+  paymentDetails: "Payment Details",
+  terms: "Terms & Conditions",
+} as const;
+
+export type LabelKey = keyof typeof LABELS;
+
+export interface CustomColumn {
+  id: string;
+  label: string;
+}
+
+/** How GST is shown within the same state; other states are always IGST. */
+export const TAX_DISPLAYS = [
+  { value: "split", label: "Separate CGST and SGST columns" },
+  { value: "single", label: "Single GST column" },
+  { value: "hidden", label: "No tax column in item table (totals only)" },
+] as const;
+
+export const MAX_CUSTOM_COLUMNS = 4;
+
+/** Standard item columns a template can remove. The item name always shows. */
+export const REMOVABLE_COLUMNS = [
+  { key: "itemNumber", label: "Row number (#)" },
+  { key: "sac", label: "HSN/SAC" },
+  { key: "quantity", label: "Qty" },
+  { key: "rate", label: "Rate" },
+  { key: "amount", label: "Amount" },
+] as const;
+
+export const labelOf = (settings: Pick<InvoiceSettings, "labels">, key: LabelKey) =>
+  settings.labels?.[key] || LABELS[key];
+
 export const TAX_RATES = [0, 5, 12, 18, 28] as const;
 
 export const PAYMENT_MODES = [
@@ -61,6 +135,7 @@ export const TEMPLATE_STYLES = [
 
 export type InvoiceStatus =
   | "Draft"
+  | "Unpaid"
   | "Sent"
   | "Partially Paid"
   | "Paid"
@@ -74,6 +149,7 @@ export interface InvoiceItemInput {
   quantity: number;
   rate: number;
   taxRate: number;
+  extra?: Record<string, string> | null;
 }
 
 export interface InvoiceItem extends InvoiceItemInput {
@@ -115,8 +191,17 @@ export interface InvoiceSettings {
   bankIfsc: string;
   bankBranch: string;
   upiId: string;
+  lutNumber: string;
+  swiftCode: string;
+  iban: string;
+  bankAddress: string;
+  labels?: Partial<Record<LabelKey, string>> | null;
+  customColumns?: CustomColumn[] | null;
+  hiddenColumns?: string[] | null;
+  taxDisplay?: string | null;
   templateStyle: string;
   accentColor: string;
+  savedColors?: string[] | null;
   documentTitle: string;
   showLogo: boolean;
   showSacColumn: boolean;
@@ -127,8 +212,18 @@ export interface InvoiceSettings {
   footerText: string;
 }
 
+/** One company: everything an invoice is rendered and numbered with. */
+export interface InvoiceTemplate extends InvoiceSettings {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  deletedAt?: string | null;
+}
+
 export interface Invoice {
   id: string;
+  templateId?: string | null;
+  snapshot?: InvoiceSettings | null;
   invoiceNumber: string;
   invoiceDate: string;
   dueDate: string;
@@ -142,6 +237,10 @@ export interface Invoice {
   billingAddress?: string | null;
   customerGstin?: string | null;
   placeOfSupply: string;
+  currency?: string | null;
+  exchangeRate?: number | null;
+  exportType?: string | null;
+  customerCountry?: string | null;
   items: InvoiceItem[];
   discountType: string;
   discountValue: number;
@@ -198,6 +297,8 @@ export function calculateInvoiceTotals(input: {
   adjustment?: number;
   placeOfSupply?: string;
   firmState?: string;
+  /** Export under LUT: every line is taxed at 0%. */
+  zeroRated?: boolean;
 }): InvoiceTotals {
   const items: InvoiceItem[] = input.items.map((item) => {
     const quantity = Math.max(0, num(item.quantity));
@@ -208,8 +309,9 @@ export function calculateInvoiceTotals(input: {
       sac: item.sac?.toString().trim() || null,
       quantity,
       rate,
-      taxRate: Math.max(0, num(item.taxRate)),
+      taxRate: input.zeroRated ? 0 : Math.max(0, num(item.taxRate)),
       amount: round2(quantity * rate),
+      extra: item.extra ?? null,
     };
   });
 
@@ -236,9 +338,10 @@ export function calculateInvoiceTotals(input: {
 
   const taxTotal = round2(taxBreakup.reduce((sum, row) => sum + row.tax, 0));
   const isInterState =
-    !!input.placeOfSupply &&
-    !!input.firmState &&
-    input.placeOfSupply.trim().toLowerCase() !== input.firmState.trim().toLowerCase();
+    input.placeOfSupply === EXPORT_PLACE ||
+    (!!input.placeOfSupply &&
+      !!input.firmState &&
+      input.placeOfSupply.trim().toLowerCase() !== input.firmState.trim().toLowerCase());
 
   const cgst = isInterState ? 0 : round2(taxTotal / 2);
   const sgst = isInterState ? 0 : round2(taxTotal - cgst);
@@ -272,11 +375,13 @@ export function getDisplayStatus(
   const due = new Date(invoice.dueDate);
   due.setHours(23, 59, 59, 999);
   if (due < now) return "Overdue";
-  return invoice.amountPaid > 0 ? "Partially Paid" : "Sent";
+  if (invoice.amountPaid > 0) return "Partially Paid";
+  return invoice.status === "Unpaid" ? "Unpaid" : "Sent";
 }
 
 export const STATUS_STYLES: Record<InvoiceStatus, string> = {
   Draft: "bg-gray-100 text-gray-700 border-gray-200",
+  Unpaid: "bg-orange-100 text-orange-700 border-orange-200",
   Sent: "bg-blue-100 text-blue-700 border-blue-200",
   "Partially Paid": "bg-amber-100 text-amber-800 border-amber-200",
   Paid: "bg-green-100 text-green-700 border-green-200",
@@ -288,18 +393,21 @@ export function formatInvoiceNumber(prefix: string, value: number, padding: numb
   return `${prefix}${String(value).padStart(Math.max(0, padding), "0")}`;
 }
 
-export function formatINR(value: number) {
-  return new Intl.NumberFormat("en-IN", {
+export function formatMoney(value: number, currency?: string | null) {
+  const code = currency || "INR";
+  return new Intl.NumberFormat(code === "INR" ? "en-IN" : "en-US", {
     style: "currency",
-    currency: "INR",
+    currency: code,
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(num(value));
 }
 
-/** Plain number with Indian grouping, for table cells next to a ₹ header. */
-export function formatAmount(value: number) {
-  return new Intl.NumberFormat("en-IN", {
+export const formatINR = (value: number) => formatMoney(value, "INR");
+
+/** Plain number for table cells; lakh grouping only for rupees. */
+export function formatAmount(value: number, currency?: string | null) {
+  return new Intl.NumberFormat(!currency || currency === "INR" ? "en-IN" : "en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(num(value));
@@ -362,13 +470,32 @@ function integerToIndianWords(n: number): string {
   return parts.join(" ");
 }
 
-/** e.g. 1180.5 -> "Indian Rupee One Thousand One Hundred Eighty and Fifty Paise Only" */
-export function amountInWords(value: number) {
+function integerToWords(n: number): string {
+  if (n === 0) return "Zero";
+  const parts: string[] = [];
+  for (const [size, name] of [[1e9, "Billion"], [1e6, "Million"], [1e3, "Thousand"]] as const) {
+    if (n >= size) {
+      parts.push(`${integerToWords(Math.floor(n / size))} ${name}`);
+      n %= size;
+    }
+  }
+  if (n) parts.push(belowThousand(n));
+  return parts.join(" ");
+}
+
+/**
+ * e.g. 1180.5 -> "Indian Rupee One Thousand One Hundred Eighty and Fifty Paise Only".
+ * Other currencies use their code and million grouping: "USD ... and 50/100 Only".
+ */
+export function amountInWords(value: number, currency?: string | null) {
   const amount = Math.abs(round2(num(value)));
-  const rupees = Math.floor(amount);
-  const paise = Math.round((amount - rupees) * 100);
-  const words = `Indian Rupee ${integerToIndianWords(rupees)}`;
-  return `${paise ? `${words} and ${belowThousand(paise)} Paise` : words} Only`;
+  const whole = Math.floor(amount);
+  const fraction = Math.round((amount - whole) * 100);
+  if (currency && currency !== "INR") {
+    return `${currency} ${integerToWords(whole)}${fraction ? ` and ${fraction}/100` : ""} Only`;
+  }
+  const words = `Indian Rupee ${integerToIndianWords(whole)}`;
+  return `${fraction ? `${words} and ${belowThousand(fraction)} Paise` : words} Only`;
 }
 
 export const DEFAULT_INVOICE_SETTINGS: InvoiceSettings = {
@@ -398,8 +525,17 @@ export const DEFAULT_INVOICE_SETTINGS: InvoiceSettings = {
   bankIfsc: "",
   bankBranch: "",
   upiId: "",
+  lutNumber: "",
+  swiftCode: "",
+  iban: "",
+  bankAddress: "",
+  labels: {},
+  customColumns: [],
+  hiddenColumns: [],
+  taxDisplay: "split",
   templateStyle: "classic",
   accentColor: "#1d4ed8",
+  savedColors: [],
   documentTitle: "TAX INVOICE",
   showLogo: true,
   showSacColumn: true,
@@ -409,3 +545,11 @@ export const DEFAULT_INVOICE_SETTINGS: InvoiceSettings = {
   signatoryLabel: "Authorized Signatory",
   footerText: "This is a computer generated invoice.",
 };
+
+/** Just the settings fields of a template or stored row. */
+export function pickSettings(source: object): InvoiceSettings {
+  const values = source as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries(DEFAULT_INVOICE_SETTINGS).map(([key, fallback]) => [key, values[key] ?? fallback]),
+  ) as unknown as InvoiceSettings;
+}

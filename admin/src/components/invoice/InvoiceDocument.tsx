@@ -4,8 +4,13 @@ import {
   amountInWords,
   calculateInvoiceTotals,
   formatAmount,
+  EXPORT_DECLARATIONS,
+  EXPORT_PLACE,
   formatDate,
   formatINR,
+  formatMoney,
+  labelOf,
+  type LabelKey,
   type InvoiceItem,
   type InvoiceSettings,
 } from "@/lib/invoice";
@@ -23,6 +28,10 @@ export interface InvoiceDocumentData {
   billingAddress?: string | null;
   customerGstin?: string | null;
   placeOfSupply: string;
+  currency?: string | null;
+  exchangeRate?: number | null;
+  exportType?: string | null;
+  customerCountry?: string | null;
   items: Omit<InvoiceItem, "amount">[];
   discountType: string;
   discountValue: number;
@@ -51,12 +60,28 @@ export function InvoiceDocument({ settings, invoice }: Props) {
     adjustment: invoice.adjustment,
     placeOfSupply: invoice.placeOfSupply,
     firmState: settings.state,
+    zeroRated: invoice.exportType === "lut",
   });
+  const isExport = invoice.placeOfSupply === EXPORT_PLACE;
+  const currency = invoice.currency || "INR";
+  const money = (value: number) => formatMoney(value, currency);
+  const plain = (value: number) => formatAmount(value, currency);
+  const shows = (key: string) => !settings.hiddenColumns?.includes(key);
+  // Same state splits the rate in half as CGST + SGST; otherwise it is all IGST.
+  const single = settings.taxDisplay === "single";
+  const taxKeys: LabelKey[] = totals.isInterState ? ["igst"] : single ? ["gst"] : ["cgst", "sgst"];
+  const taxColumns = settings.taxDisplay === "hidden" ? [] : taxKeys;
+  const discountRatio = totals.subTotal > 0 ? totals.discountAmount / totals.subTotal : 0;
+  const declaration = isExport
+    ? EXPORT_DECLARATIONS[invoice.exportType === "igst" ? "igst" : "lut"]
+    : null;
   const amountPaid = invoice.amountPaid ?? 0;
   const balanceDue = Math.max(0, totals.total - amountPaid);
   const accent = settings.accentColor || "#1d4ed8";
   const style = settings.templateStyle;
   const showSac = settings.showSacColumn;
+  const columns = settings.customColumns ?? [];
+  const label = (key: LabelKey) => labelOf(settings, key);
 
   const firmAddress = [
     settings.addressLine1,
@@ -73,7 +98,7 @@ export function InvoiceDocument({ settings, invoice }: Props) {
 
   const hasBank =
     settings.showBankDetails &&
-    (settings.bankName || settings.bankAccountNumber || settings.upiId);
+    (settings.bankName || settings.bankAccountNumber || settings.upiId || settings.iban);
 
   return (
     <div
@@ -125,8 +150,8 @@ export function InvoiceDocument({ settings, invoice }: Props) {
           {invoice.statusLabel && (
             <p className="mt-1 text-[11px] uppercase tracking-wider opacity-80">{invoice.statusLabel}</p>
           )}
-          <p className="mt-3 text-[11px] uppercase opacity-80">Balance Due</p>
-          <p className="text-[16px] font-bold">{formatINR(balanceDue)}</p>
+          <p className="mt-3 text-[11px] uppercase opacity-80">{label("balanceDue")}</p>
+          <p className="text-[16px] font-bold">{money(balanceDue)}</p>
         </div>
       </div>
 
@@ -134,48 +159,63 @@ export function InvoiceDocument({ settings, invoice }: Props) {
         {/* Bill to + invoice meta */}
         <div className="flex justify-between gap-6">
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase text-gray-500">Bill To</p>
+            <p className="text-[11px] font-semibold uppercase text-gray-500">{label("billTo")}</p>
             <p className="text-[14px] font-semibold">{invoice.customerName || "Customer name"}</p>
             {invoice.billingAddress && <p className="whitespace-pre-line">{invoice.billingAddress}</p>}
+            {invoice.customerCountry && <p>{invoice.customerCountry}</p>}
             {invoice.customerGstin && <p>GSTIN: {invoice.customerGstin}</p>}
             {invoice.customerPhone && <p>{invoice.customerPhone}</p>}
             {invoice.customerEmail && <p>{invoice.customerEmail}</p>}
           </div>
           <table className="text-[12px] shrink-0">
             <tbody>
-              <MetaRow label="Invoice Date" value={formatDate(invoice.invoiceDate)} />
-              {invoice.paymentTerms && <MetaRow label="Terms" value={invoice.paymentTerms} />}
-              <MetaRow label="Due Date" value={formatDate(invoice.dueDate)} />
-              {invoice.reference && <MetaRow label="Reference#" value={invoice.reference} />}
-              <MetaRow label="Place of Supply" value={invoice.placeOfSupply || "-"} />
+              <MetaRow label={label("invoiceDate")} value={formatDate(invoice.invoiceDate)} />
+              {invoice.paymentTerms && <MetaRow label={label("paymentTerms")} value={invoice.paymentTerms} />}
+              <MetaRow label={label("dueDate")} value={formatDate(invoice.dueDate)} />
+              {invoice.reference && <MetaRow label={label("reference")} value={invoice.reference} />}
+              <MetaRow label={label("placeOfSupply")} value={invoice.placeOfSupply || "-"} />
+              <MetaRow label="Currency" value={currency} />
+              {currency !== "INR" && !!invoice.exchangeRate && (
+                <MetaRow label="Exchange Rate" value={`1 ${currency} = ${formatINR(invoice.exchangeRate)}`} />
+              )}
+              {isExport && invoice.exportType !== "igst" && settings.lutNumber && (
+                <MetaRow label="LUT No." value={settings.lutNumber} />
+              )}
             </tbody>
           </table>
         </div>
+
+        {declaration && <p className="mt-4 text-[11px] font-semibold uppercase">{declaration}</p>}
 
         {/* Items */}
         <table className="w-full mt-5 border-collapse">
           <thead>
             <tr style={tableHeadStyle}>
-              <th className="text-left px-2 py-2 w-8">#</th>
-              <th className="text-left px-2 py-2">Item &amp; Description</th>
-              {showSac && <th className="text-left px-2 py-2 w-20">HSN/SAC</th>}
-              <th className="text-right px-2 py-2 w-14">Qty</th>
-              <th className="text-right px-2 py-2 w-24">Rate</th>
-              <th className="text-right px-2 py-2 w-14">Tax</th>
-              <th className="text-right px-2 py-2 w-28">Amount</th>
+              {shows("itemNumber") && <th className="text-left px-2 py-2 w-8">{label("itemNumber")}</th>}
+              <th className="text-left px-2 py-2">{label("item")}</th>
+              {showSac && <th className="text-left px-2 py-2 w-20">{label("sac")}</th>}
+              {columns.map((column) => (
+                <th key={column.id} className="text-left px-2 py-2">{column.label}</th>
+              ))}
+              {shows("quantity") && <th className="text-right px-2 py-2 w-14">{label("quantity")}</th>}
+              {shows("rate") && <th className="text-right px-2 py-2 w-24">{label("rate")} ({currency})</th>}
+              {taxColumns.map((key) => (
+                <th key={key} className="text-right px-2 py-2 w-16">{label(key)}</th>
+              ))}
+              {shows("amount") && <th className="text-right px-2 py-2 w-28">{label("amount")} ({currency})</th>}
             </tr>
           </thead>
           <tbody>
             {totals.items.length === 0 && (
               <tr>
-                <td colSpan={showSac ? 7 : 6} className="px-2 py-6 text-center text-gray-400">
+                <td colSpan={20} className="px-2 py-6 text-center text-gray-400">
                   No items yet
                 </td>
               </tr>
             )}
             {totals.items.map((item, index) => (
               <tr key={index} className="border-b border-gray-200 align-top">
-                <td className="px-2 py-2">{index + 1}</td>
+                {shows("itemNumber") && <td className="px-2 py-2">{index + 1}</td>}
                 <td className="px-2 py-2">
                   <p className="font-medium">{item.name || "-"}</p>
                   {item.description && (
@@ -183,10 +223,18 @@ export function InvoiceDocument({ settings, invoice }: Props) {
                   )}
                 </td>
                 {showSac && <td className="px-2 py-2">{item.sac || ""}</td>}
-                <td className="px-2 py-2 text-right">{item.quantity}</td>
-                <td className="px-2 py-2 text-right">{formatAmount(item.rate)}</td>
-                <td className="px-2 py-2 text-right">{item.taxRate}%</td>
-                <td className="px-2 py-2 text-right">{formatAmount(item.amount)}</td>
+                {columns.map((column) => (
+                  <td key={column.id} className="px-2 py-2 break-words">{item.extra?.[column.id] ?? ""}</td>
+                ))}
+                {shows("quantity") && <td className="px-2 py-2 text-right">{item.quantity}</td>}
+                {shows("rate") && <td className="px-2 py-2 text-right">{plain(item.rate)}</td>}
+                {taxColumns.map((key) => (
+                  <td key={key} className="px-2 py-2 text-right">
+                    <p>{plain((item.amount * (1 - discountRatio) * item.taxRate) / 100 / taxColumns.length)}</p>
+                    <p className="text-[10px] text-gray-500">{item.taxRate / taxColumns.length}%</p>
+                  </td>
+                ))}
+                {shows("amount") && <td className="px-2 py-2 text-right">{plain(item.amount)}</td>}
               </tr>
             ))}
           </tbody>
@@ -195,8 +243,15 @@ export function InvoiceDocument({ settings, invoice }: Props) {
         {/* Totals */}
         <div className="flex justify-between gap-6 mt-4">
           <div className="flex-1 min-w-0">
-            <p className="text-[11px] font-semibold uppercase text-gray-500">Total in Words</p>
-            <p className="italic font-medium">{amountInWords(totals.total)}</p>
+            <p className="text-[11px] font-semibold uppercase text-gray-500">{label("totalInWords")}</p>
+            <p className="italic font-medium">{amountInWords(totals.total, currency)}</p>
+
+            {currency !== "INR" && !!invoice.exchangeRate && (
+              <p className="text-[11px] text-gray-500">
+                INR equivalent: {formatINR(totals.total * invoice.exchangeRate)}
+                {totals.igst > 0 && ` (IGST ${formatINR(totals.igst * invoice.exchangeRate)})`}
+              </p>
+            )}
 
             {totals.taxBreakup.some((row) => row.tax > 0) && (
               <table className="mt-4 text-[11px] border border-gray-200 w-full max-w-[95mm]">
@@ -204,29 +259,19 @@ export function InvoiceDocument({ settings, invoice }: Props) {
                   <tr>
                     <th className="text-left px-2 py-1">Tax Rate</th>
                     <th className="text-right px-2 py-1">Taxable</th>
-                    {totals.isInterState ? (
-                      <th className="text-right px-2 py-1">IGST</th>
-                    ) : (
-                      <>
-                        <th className="text-right px-2 py-1">CGST</th>
-                        <th className="text-right px-2 py-1">SGST</th>
-                      </>
-                    )}
+                    {taxKeys.map((key) => (
+                      <th key={key} className="text-right px-2 py-1">{label(key)}</th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
                   {totals.taxBreakup.map((row) => (
                     <tr key={row.rate} className="border-t border-gray-200">
                       <td className="px-2 py-1">{row.rate}%</td>
-                      <td className="px-2 py-1 text-right">{formatAmount(row.taxable)}</td>
-                      {totals.isInterState ? (
-                        <td className="px-2 py-1 text-right">{formatAmount(row.tax)}</td>
-                      ) : (
-                        <>
-                          <td className="px-2 py-1 text-right">{formatAmount(row.tax / 2)}</td>
-                          <td className="px-2 py-1 text-right">{formatAmount(row.tax / 2)}</td>
-                        </>
-                      )}
+                      <td className="px-2 py-1 text-right">{plain(row.taxable)}</td>
+                      {taxKeys.map((key) => (
+                        <td key={key} className="px-2 py-1 text-right">{plain(row.tax / taxKeys.length)}</td>
+                      ))}
                     </tr>
                   ))}
                 </tbody>
@@ -236,34 +281,31 @@ export function InvoiceDocument({ settings, invoice }: Props) {
 
           <table className="w-[75mm] text-[12px] shrink-0">
             <tbody>
-              <TotalRow label="Sub Total" value={formatAmount(totals.subTotal)} />
+              <TotalRow label={label("subTotal")} value={plain(totals.subTotal)} />
               {totals.discountAmount > 0 && (
                 <TotalRow
-                  label={`Discount${invoice.discountType === "percent" ? ` (${invoice.discountValue}%)` : ""}`}
-                  value={`(-) ${formatAmount(totals.discountAmount)}`}
+                  label={`${label("discount")}${invoice.discountType === "percent" ? ` (${invoice.discountValue}%)` : ""}`}
+                  value={`(-) ${plain(totals.discountAmount)}`}
                 />
               )}
-              {totals.isInterState ? (
-                totals.igst > 0 && <TotalRow label="IGST" value={formatAmount(totals.igst)} />
-              ) : (
-                <>
-                  {totals.cgst > 0 && <TotalRow label="CGST" value={formatAmount(totals.cgst)} />}
-                  {totals.sgst > 0 && <TotalRow label="SGST" value={formatAmount(totals.sgst)} />}
-                </>
-              )}
+              {taxKeys.map((key) => {
+                const value =
+                  key === "gst" ? totals.taxTotal : key === "igst" ? totals.igst : key === "cgst" ? totals.cgst : totals.sgst;
+                return value > 0 && <TotalRow key={key} label={label(key)} value={plain(value)} />;
+              })}
               {invoice.adjustment !== 0 && (
-                <TotalRow label="Adjustment" value={formatAmount(invoice.adjustment)} />
+                <TotalRow label={label("adjustment")} value={plain(invoice.adjustment)} />
               )}
               <tr style={{ borderTop: `2px solid ${accent}` }}>
-                <td className="py-2 font-bold">Total</td>
-                <td className="py-2 text-right font-bold">{formatINR(totals.total)}</td>
+                <td className="py-2 font-bold">{label("total")}</td>
+                <td className="py-2 text-right font-bold">{money(totals.total)}</td>
               </tr>
               {amountPaid > 0 && (
-                <TotalRow label="Payment Made" value={`(-) ${formatAmount(amountPaid)}`} />
+                <TotalRow label={label("paymentMade")} value={`(-) ${plain(amountPaid)}`} />
               )}
               <tr style={style === "minimal" ? undefined : { backgroundColor: `${accent}14` }}>
-                <td className="py-2 px-1 font-bold">Balance Due</td>
-                <td className="py-2 px-1 text-right font-bold">{formatINR(balanceDue)}</td>
+                <td className="py-2 px-1 font-bold">{label("balanceDue")}</td>
+                <td className="py-2 px-1 text-right font-bold">{money(balanceDue)}</td>
               </tr>
             </tbody>
           </table>
@@ -274,30 +316,33 @@ export function InvoiceDocument({ settings, invoice }: Props) {
           <div className="flex-1 min-w-0 space-y-4">
             {invoice.notes && (
               <div>
-                <p className="text-[11px] font-semibold uppercase text-gray-500">Notes</p>
+                <p className="text-[11px] font-semibold uppercase text-gray-500">{label("notes")}</p>
                 <p className="whitespace-pre-line">{invoice.notes}</p>
               </div>
             )}
             {hasBank && (
               <div>
-                <p className="text-[11px] font-semibold uppercase text-gray-500">Payment Details</p>
+                <p className="text-[11px] font-semibold uppercase text-gray-500">{label("paymentDetails")}</p>
                 {settings.bankAccountName && <p>Account Name: {settings.bankAccountName}</p>}
                 {settings.bankName && <p>Bank: {settings.bankName}</p>}
                 {settings.bankAccountNumber && <p>A/c No: {settings.bankAccountNumber}</p>}
                 {settings.bankIfsc && <p>IFSC: {settings.bankIfsc}</p>}
                 {settings.bankBranch && <p>Branch: {settings.bankBranch}</p>}
-                {settings.upiId && <p>UPI: {settings.upiId}</p>}
+                {isExport && settings.swiftCode && <p>SWIFT: {settings.swiftCode}</p>}
+                {isExport && settings.iban && <p>IBAN: {settings.iban}</p>}
+                {isExport && settings.bankAddress && <p>Bank Address: {settings.bankAddress}</p>}
+                {!isExport && settings.upiId && <p>UPI: {settings.upiId}</p>}
               </div>
             )}
             {invoice.terms && (
               <div>
-                <p className="text-[11px] font-semibold uppercase text-gray-500">Terms &amp; Conditions</p>
+                <p className="text-[11px] font-semibold uppercase text-gray-500">{label("terms")}</p>
                 <p className="whitespace-pre-line text-[11px]">{invoice.terms}</p>
               </div>
             )}
           </div>
           {settings.showSignature && (
-            <div className="w-[60mm] shrink-0 text-center self-end">
+            <div className="w-[60mm] shrink-0 text-center self-start">
               {settings.signature ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={settings.signature} alt="Signature" className="h-16 mx-auto object-contain" />

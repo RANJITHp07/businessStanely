@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { getCurrentAdmin } from "@/lib/auth";
-import { formatInvoiceNumber } from "@/lib/invoice";
+import { formatInvoiceNumber, pickSettings } from "@/lib/invoice";
 import {
   buildInvoiceFields,
-  getInvoiceSettings,
+  getAllTemplates,
   InvoiceInputError,
 } from "@/lib/invoiceServer";
 
@@ -18,6 +19,11 @@ const LIST_SELECT = {
   customerName: true,
   customerEmail: true,
   total: true,
+  cgst: true,
+  sgst: true,
+  igst: true,
+  currency: true,
+  exchangeRate: true,
   amountPaid: true,
   balanceDue: true,
   payments: { select: { amount: true, date: true } },
@@ -49,9 +55,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     const body = await req.json();
-    const settings = await getInvoiceSettings();
+    const live = (await getAllTemplates()).filter((t) => !t.deletedAt);
+    const settings = live.find((t) => t.id === body.templateId) ?? live[0];
+    if (!settings) {
+      return NextResponse.json({ error: "Create an invoice template first." }, { status: 400 });
+    }
     const fields = buildInvoiceFields(body, settings.state);
-    const asDraft = body.saveAs !== "sent";
+    const status = body.saveAs === "sent" ? "Sent" : body.saveAs === "unpaid" ? "Unpaid" : "Draft";
 
     // A typed-in number is used as is; otherwise take the next one in the
     // series. The counter is bumped atomically so two admins saving at once
@@ -60,7 +70,7 @@ export async function POST(req: NextRequest) {
       typeof body.invoiceNumber === "string" ? body.invoiceNumber.trim() : "";
     let invoiceNumber = manualNumber;
     if (!invoiceNumber) {
-      const bumped = await prisma.invoiceSettings.update({
+      const bumped = await prisma.invoiceTemplate.update({
         where: { id: settings.id },
         data: { nextNumber: { increment: 1 } },
       });
@@ -74,7 +84,7 @@ export async function POST(req: NextRequest) {
       formatInvoiceNumber(settings.numberPrefix, settings.nextNumber, settings.numberPadding)
     ) {
       // The admin kept the suggested number: move the series past it.
-      await prisma.invoiceSettings.update({
+      await prisma.invoiceTemplate.update({
         where: { id: settings.id },
         data: { nextNumber: { increment: 1 } },
       });
@@ -84,8 +94,10 @@ export async function POST(req: NextRequest) {
       data: {
         ...fields,
         invoiceNumber,
-        status: asDraft ? "Draft" : "Sent",
-        sentAt: asDraft ? null : new Date(),
+        templateId: settings.id,
+        snapshot: pickSettings(settings) as unknown as Prisma.InputJsonValue,
+        status,
+        sentAt: status === "Sent" ? new Date() : null,
         payments: [],
         createdByUserId: admin.id,
       },

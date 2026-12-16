@@ -1,11 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentAdmin } from "@/lib/auth";
-import { buildInvoiceFields, getInvoiceSettings, InvoiceInputError } from "@/lib/invoiceServer";
+import { pickSettings } from "@/lib/invoice";
+import {
+  buildInvoiceFields,
+  getAllTemplates,
+  InvoiceInputError,
+} from "@/lib/invoiceServer";
 
 type Params = { params: Promise<{ id: string }> };
 
 const isObjectId = (id: string) => /^[0-9a-f]{24}$/i.test(id);
+
+/** The values the invoice was created with; older rows fall back to their template. */
+async function settingsFor(invoice: { snapshot: unknown; templateId: string | null }) {
+  if (invoice.snapshot) return pickSettings(invoice.snapshot as object);
+  const templates = await getAllTemplates();
+  return pickSettings(templates.find((t) => t.id === invoice.templateId) ?? templates[0] ?? {});
+}
 
 export async function GET(req: NextRequest, { params }: Params) {
   try {
@@ -17,8 +29,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     if (!invoice) {
       return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
     }
-    const settings = await getInvoiceSettings();
-    return NextResponse.json({ invoice, settings });
+    return NextResponse.json({ invoice, settings: await settingsFor(invoice) });
   } catch (error) {
     console.error("Error fetching invoice:", error);
     return NextResponse.json({ error: "Failed to fetch invoice" }, { status: 500 });
@@ -41,9 +52,17 @@ export async function PUT(req: NextRequest, { params }: Params) {
     }
     const body = await req.json();
 
-    if (body.action === "send") {
+    if (body.action === "save") {
       if (existing.status !== "Draft") {
-        return NextResponse.json({ error: "Only draft invoices can be marked as sent." }, { status: 400 });
+        return NextResponse.json({ error: "Only draft invoices can be saved as unpaid." }, { status: 400 });
+      }
+      const invoice = await prisma.invoice.update({ where: { id }, data: { status: "Unpaid" } });
+      return NextResponse.json(invoice);
+    }
+
+    if (body.action === "send") {
+      if (existing.status !== "Draft" && existing.status !== "Unpaid") {
+        return NextResponse.json({ error: "Only draft or unpaid invoices can be marked as sent." }, { status: 400 });
       }
       const invoice = await prisma.invoice.update({
         where: { id },
@@ -73,7 +92,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
       return NextResponse.json({ error: "A void invoice cannot be edited." }, { status: 400 });
     }
 
-    const settings = await getInvoiceSettings();
+    const settings = await settingsFor(existing);
     const fields = buildInvoiceFields(body, settings.state, existing.amountPaid);
     if (fields.total < existing.amountPaid) {
       return NextResponse.json(
@@ -91,7 +110,9 @@ export async function PUT(req: NextRequest, { params }: Params) {
       fields.balanceDue <= 0 && existing.status !== "Draft"
         ? "Paid"
         : existing.status === "Paid"
-          ? "Sent"
+          ? existing.sentAt
+            ? "Sent"
+            : "Unpaid"
           : existing.status;
 
     const invoice = await prisma.invoice.update({

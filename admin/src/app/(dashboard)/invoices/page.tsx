@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { FileText, Loader2, Plus, Search, Settings2 } from "lucide-react";
+import { FileText, Loader2, Plus, Search, LayoutTemplate } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import {
   formatDate,
   formatINR,
+  formatMoney,
   getDisplayStatus,
   STATUS_STYLES,
   type InvoiceStatus,
@@ -20,6 +21,11 @@ import {
 
 interface InvoiceRow {
   id: string;
+  currency?: string | null;
+  cgst?: number;
+  sgst?: number;
+  igst?: number;
+  exchangeRate?: number | null;
   invoiceNumber: string;
   invoiceDate: string;
   dueDate: string;
@@ -35,6 +41,7 @@ interface InvoiceRow {
 const STATUS_FILTERS: ("All" | InvoiceStatus)[] = [
   "All",
   "Draft",
+  "Unpaid",
   "Sent",
   "Partially Paid",
   "Overdue",
@@ -64,15 +71,17 @@ export default function InvoicesPage() {
 
   const summary = useMemo(() => {
     const now = new Date();
+    // Cards are in rupees, so foreign amounts convert at the invoice's rate.
+    const inr = (row: InvoiceRow, value: number) => value * (row.exchangeRate || 1);
     const open = rows.filter((r) => r.displayStatus !== "Draft" && r.displayStatus !== "Void");
     return {
-      outstanding: open.reduce((sum, r) => sum + r.balanceDue, 0),
+      outstanding: open.reduce((sum, r) => sum + inr(r, r.balanceDue), 0),
       overdue: rows
         .filter((r) => r.displayStatus === "Overdue")
-        .reduce((sum, r) => sum + r.balanceDue, 0),
+        .reduce((sum, r) => sum + inr(r, r.balanceDue), 0),
       overdueCount: rows.filter((r) => r.displayStatus === "Overdue").length,
       collectedThisMonth: rows
-        .flatMap((r) => r.payments ?? [])
+        .flatMap((r) => (r.payments ?? []).map((p) => ({ ...p, amount: inr(r, p.amount) })))
         .filter((p) => {
           const d = new Date(p.date);
           return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
@@ -101,9 +110,9 @@ export default function InvoicesPage() {
           <p className="text-sm text-muted-foreground">Create, send and track client invoices.</p>
         </div>
         <div className="flex gap-2">
-          <Link href="/invoices/settings">
+          <Link href="/invoices/templates">
             <Button variant="outline">
-              <Settings2 className="h-4 w-4 mr-2" /> Template &amp; Settings
+              <LayoutTemplate className="h-4 w-4 mr-2" /> Templates
             </Button>
           </Link>
           <Link href="/invoices/create">
@@ -179,6 +188,10 @@ export default function InvoicesPage() {
                     <TableHead>Customer</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Due date</TableHead>
+                    <TableHead>Currency</TableHead>
+                    <TableHead className="text-right">CGST</TableHead>
+                    <TableHead className="text-right">SGST</TableHead>
+                    <TableHead className="text-right">IGST</TableHead>
                     <TableHead className="text-right">Amount</TableHead>
                     <TableHead className="text-right">Balance due</TableHead>
                   </TableRow>
@@ -199,8 +212,12 @@ export default function InvoicesPage() {
                         </Badge>
                       </TableCell>
                       <TableCell>{formatDate(row.dueDate)}</TableCell>
-                      <TableCell className="text-right">{formatINR(row.total)}</TableCell>
-                      <TableCell className="text-right font-medium">{formatINR(row.balanceDue)}</TableCell>
+                      <TableCell>{row.currency || "INR"}</TableCell>
+                      <TableCell className="text-right">{formatMoney(row.cgst ?? 0, row.currency)}</TableCell>
+                      <TableCell className="text-right">{formatMoney(row.sgst ?? 0, row.currency)}</TableCell>
+                      <TableCell className="text-right">{formatMoney(row.igst ?? 0, row.currency)}</TableCell>
+                      <TableCell className="text-right">{formatMoney(row.total, row.currency)}</TableCell>
+                      <TableCell className="text-right font-medium">{formatMoney(row.balanceDue, row.currency)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

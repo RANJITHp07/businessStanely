@@ -17,14 +17,19 @@ import { ScaledPreview } from "@/components/invoice/ScaledPreview";
 import {
   addDays,
   calculateInvoiceTotals,
+  CURRENCIES,
+  EXPORT_PLACE,
+  EXPORT_TYPES,
+  formatMoney,
+  labelOf,
   DEFAULT_INVOICE_SETTINGS,
-  formatINR,
   formatInvoiceNumber,
   INDIAN_STATES,
   TAX_RATES,
   toDateInput,
   type Invoice,
   type InvoiceSettings,
+  type InvoiceTemplate,
 } from "@/lib/invoice";
 
 interface ItemRow {
@@ -34,6 +39,7 @@ interface ItemRow {
   quantity: string;
   rate: string;
   taxRate: string;
+  extra: Record<string, string>;
 }
 
 interface ClientOption {
@@ -61,15 +67,20 @@ const emptyItem = (taxRate: number): ItemRow => ({
   quantity: "1",
   rate: "",
   taxRate: String(taxRate),
+  extra: {},
 });
+
+const nextNumberOf = (t: InvoiceTemplate) =>
+  formatInvoiceNumber(t.numberPrefix, t.nextNumber, t.numberPadding);
 
 /** Create (no `invoice`) or edit an invoice. */
 export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
   const router = useRouter();
   const isEdit = !!invoice;
-  const [settings, setSettings] = useState<InvoiceSettings>(DEFAULT_INVOICE_SETTINGS);
+  const [templates, setTemplates] = useState<InvoiceTemplate[]>([]);
+  const [templateId, setTemplateId] = useState(invoice?.templateId ?? "");
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState<"" | "draft" | "sent">("");
+  const [saving, setSaving] = useState<"" | "draft" | "unpaid" | "sent">("");
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [services, setServices] = useState<string[]>([]);
 
@@ -85,6 +96,12 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
   const [billingAddress, setBillingAddress] = useState(invoice?.billingAddress ?? "");
   const [customerGstin, setCustomerGstin] = useState(invoice?.customerGstin ?? "");
   const [placeOfSupply, setPlaceOfSupply] = useState(invoice?.placeOfSupply ?? "");
+  const [currency, setCurrency] = useState(invoice?.currency || "INR");
+  const [exchangeRate, setExchangeRate] = useState(
+    invoice?.currency && invoice.currency !== "INR" ? String(invoice.exchangeRate ?? "") : "",
+  );
+  const [exportType, setExportType] = useState(invoice?.exportType || "lut");
+  const [customerCountry, setCustomerCountry] = useState(invoice?.customerCountry ?? "");
   const [items, setItems] = useState<ItemRow[]>(
     invoice?.items.map((item) => ({
       name: item.name,
@@ -93,6 +110,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
       quantity: String(item.quantity),
       rate: String(item.rate),
       taxRate: String(item.taxRate),
+      extra: item.extra ?? {},
     })) ?? [],
   );
   const [discountType, setDiscountType] = useState(invoice?.discountType ?? "percent");
@@ -104,15 +122,11 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
   useEffect(() => {
     const load = async () => {
       try {
-        const [settingsRes, clientsRes, servicesRes] = await Promise.all([
-          fetch("/api/invoices/settings", { cache: "no-store" }),
+        const [clientsRes, servicesRes, templatesRes] = await Promise.all([
           fetch("/api/clients?view=options", { cache: "no-store" }),
           fetch("/api/task-categories?lite=true", { cache: "no-store" }),
+          fetch("/api/invoices/templates", { cache: "no-store" }),
         ]);
-        const loadedSettings: InvoiceSettings = settingsRes.ok
-          ? { ...DEFAULT_INVOICE_SETTINGS, ...(await settingsRes.json()) }
-          : DEFAULT_INVOICE_SETTINGS;
-        setSettings(loadedSettings);
         if (clientsRes.ok) setClients(await clientsRes.json());
         if (servicesRes.ok) {
           const data = await servicesRes.json();
@@ -120,32 +134,60 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
           setServices([...new Set<string>(list.map((c: { name?: string }) => c.name).filter(Boolean))]);
         }
 
+        if (!templatesRes.ok) throw new Error("Failed to load invoice templates");
+        // An existing invoice keeps what it was created with, so only new ones pick.
+        const all: InvoiceTemplate[] = await templatesRes.json();
+        const usable = all.filter((t) => !t.deletedAt);
+        setTemplates(invoice ? all : usable);
+        const selected = invoice
+          ? (all.find((t) => t.id === invoice.templateId) ?? all[0])
+          : usable[0];
+        if (!selected) return;
+        setTemplateId(selected.id);
+
         // New invoices start from the template's defaults.
         if (!invoice) {
           const today = toDateInput();
-          setInvoiceNumber(
-            formatInvoiceNumber(
-              loadedSettings.numberPrefix,
-              loadedSettings.nextNumber,
-              loadedSettings.numberPadding,
-            ),
-          );
-          setPaymentTerms(termLabelForDays(loadedSettings.paymentTermsDays));
-          setDueDate(addDays(today, loadedSettings.paymentTermsDays));
-          setPlaceOfSupply(loadedSettings.state);
-          setItems([emptyItem(loadedSettings.defaultTaxRate)]);
-          setNotes(loadedSettings.defaultNotes);
-          setTerms(loadedSettings.defaultTerms);
+          setInvoiceNumber(nextNumberOf(selected));
+          setPaymentTerms(termLabelForDays(selected.paymentTermsDays));
+          setDueDate(addDays(today, selected.paymentTermsDays));
+          setPlaceOfSupply(selected.state);
+          setItems([emptyItem(selected.defaultTaxRate)]);
+          setNotes(selected.defaultNotes);
+          setTerms(selected.defaultTerms);
         }
       } catch (error) {
         console.error(error);
-        toast.error("Failed to load invoice settings");
+        toast.error("Failed to load invoice templates");
       } finally {
         setLoading(false);
       }
     };
     load();
   }, [invoice]);
+
+  const template = templates.find((t) => t.id === templateId);
+  const settings = invoice?.snapshot ?? template ?? DEFAULT_INVOICE_SETTINGS;
+
+  // Switching company swaps in its defaults, keeping anything typed over them.
+  const selectTemplate = (id: string) => {
+    const next = templates.find((t) => t.id === id);
+    if (!next) return;
+    setInvoiceNumber(nextNumberOf(next));
+    if (notes === settings.defaultNotes) setNotes(next.defaultNotes);
+    if (terms === settings.defaultTerms) setTerms(next.defaultTerms);
+    if (!isExport && placeOfSupply === settings.state) setPlaceOfSupply(next.state);
+    if (paymentTerms === termLabelForDays(settings.paymentTermsDays)) {
+      setPaymentTerms(termLabelForDays(next.paymentTermsDays));
+      if (invoiceDate) setDueDate(addDays(invoiceDate, next.paymentTermsDays));
+    }
+    setItems((prev) =>
+      prev.map((item) =>
+        item.taxRate === String(settings.defaultTaxRate) ? { ...item, taxRate: String(next.defaultTaxRate) } : item,
+      ),
+    );
+    setTemplateId(id);
+  };
 
   const selectClient = async (id: string) => {
     setClientId(id);
@@ -180,8 +222,13 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
     if (term && value) setDueDate(addDays(value, term.days));
   };
 
-  const updateItem = (index: number, field: keyof ItemRow, value: string) =>
+  const updateItem = (index: number, field: Exclude<keyof ItemRow, "extra">, value: string) =>
     setItems((prev) => prev.map((item, i) => (i === index ? { ...item, [field]: value } : item)));
+
+  const updateExtra = (index: number, id: string, value: string) =>
+    setItems((prev) =>
+      prev.map((item, i) => (i === index ? { ...item, extra: { ...item.extra, [id]: value } } : item)),
+    );
 
   const parsedItems = useMemo(
     () =>
@@ -192,6 +239,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
         quantity: Number(item.quantity) || 0,
         rate: Number(item.rate) || 0,
         taxRate: Number(item.taxRate) || 0,
+        extra: item.extra,
       })),
     [items],
   );
@@ -203,10 +251,23 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
     adjustment: Number(adjustment) || 0,
     placeOfSupply,
     firmState: settings.state,
+    zeroRated: placeOfSupply === EXPORT_PLACE && exportType === "lut",
   });
+  const isExport = placeOfSupply === EXPORT_PLACE;
+  const money = (value: number) => formatMoney(value, isExport ? currency : "INR");
 
-  const save = async (saveAs: "draft" | "sent") => {
+  const setExport = (next: boolean) => {
+    setPlaceOfSupply(next ? EXPORT_PLACE : settings.state);
+    setCurrency(next ? "USD" : "INR");
+    if (next) setCustomerGstin("");
+  };
+
+  const save = async (saveAs: "draft" | "unpaid" | "sent") => {
     if (!customerName.trim()) return toast.error("Customer name is required");
+    if (isExport && !customerCountry.trim()) return toast.error("Customer country is required");
+    if (isExport && currency !== "INR" && !(Number(exchangeRate) > 0)) {
+      return toast.error(`Enter the INR exchange rate for ${currency}`);
+    }
     if (!parsedItems.some((item) => item.name.trim())) return toast.error("Add at least one item");
     setSaving(saveAs);
     try {
@@ -215,6 +276,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           saveAs,
+          templateId: templateId || null,
           invoiceNumber,
           invoiceDate,
           dueDate,
@@ -227,6 +289,10 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
           billingAddress,
           customerGstin,
           placeOfSupply,
+          currency,
+          exchangeRate: Number(exchangeRate) || 1,
+          exportType: isExport ? exportType : null,
+          customerCountry,
           items: parsedItems,
           discountType,
           discountValue: Number(discountValue) || 0,
@@ -238,15 +304,15 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to save invoice");
       // Editing a draft and choosing "Save and Send" also marks it sent.
-      if (isEdit && saveAs === "sent" && invoice!.status === "Draft") {
+      if (isEdit && saveAs !== "draft" && invoice!.status === "Draft") {
         await fetch(`/api/invoices/${invoice!.id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "send" }),
+          body: JSON.stringify({ action: saveAs === "sent" ? "send" : "save" }),
         });
       }
       toast.success(isEdit ? "Invoice updated" : "Invoice created");
-      router.push(`/invoices/${data.id}`);
+      router.replace(`/invoices/${data.id}`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Something went wrong");
     } finally {
@@ -262,6 +328,17 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
     );
   }
 
+  if (!isEdit && templates.length === 0) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-20 text-center">
+        <p className="text-muted-foreground">Create an invoice template before making an invoice.</p>
+        <Link href="/invoices/templates/new">
+          <Button>Create Template</Button>
+        </Link>
+      </div>
+    );
+  }
+
   const isDraft = !isEdit || invoice!.status === "Draft";
 
   return (
@@ -272,15 +349,15 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
           {!settings.businessName && (
             <p className="text-sm text-amber-700 mt-1">
               Your firm details aren&apos;t set yet.{" "}
-              <Link href="/invoices/settings" className="underline">
-                Set up the invoice template
+              <Link href="/invoices/templates" className="underline">
+                Add your firm details
               </Link>
             </p>
           )}
         </div>
-        <Link href="/invoices/settings">
+        <Link href="/invoices/templates">
           <Button variant="outline" size="sm">
-            <Settings2 className="h-4 w-4 mr-2" /> Template &amp; Settings
+            <Settings2 className="h-4 w-4 mr-2" /> Templates
           </Button>
         </Link>
       </div>
@@ -306,9 +383,25 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                   emptyText="No clients found"
                 />
               </div>
+              <Field label="Customer type">
+                <Select value={isExport ? "export" : "domestic"} onValueChange={(v) => setExport(v === "export")}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="domestic">India</SelectItem>
+                    <SelectItem value="export">Foreign (export)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
               <Field label="Customer name *">
                 <Input value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
               </Field>
+              {isExport ? (
+                <Field label="Country *">
+                  <Input value={customerCountry} onChange={(e) => setCustomerCountry(e.target.value)} />
+                </Field>
+              ) : (
               <Field label="GSTIN">
                 <Input
                   value={customerGstin}
@@ -316,6 +409,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                   placeholder="Leave blank for unregistered customers"
                 />
               </Field>
+              )}
               <Field label="Email">
                 <Input type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} />
               </Field>
@@ -326,6 +420,77 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                 <Label>Billing address</Label>
                 <Textarea rows={3} value={billingAddress} onChange={(e) => setBillingAddress(e.target.value)} />
               </div>
+              {isExport ? (
+                <>
+                  <Field label="Currency">
+                    <Select value={currency} onValueChange={setCurrency}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CURRENCIES.map((code) => (
+                          <SelectItem key={code} value={code}>
+                            {code}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  {currency !== "INR" && (
+                    <Field label={`Exchange rate (₹ per 1 ${currency}) *`}>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={exchangeRate}
+                        onChange={(e) => setExchangeRate(e.target.value)}
+                      />
+                    </Field>
+                  )}
+                  <Field label="GST on export">
+                    <Select value={exportType} onValueChange={setExportType}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {EXPORT_TYPES.map((type) => (
+                          <SelectItem key={type.value} value={type.value}>
+                            {type.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {exportType === "lut" && !settings.lutNumber && (
+                      <p className="text-xs text-amber-700">Add your LUT number in the template.</p>
+                    )}
+                  </Field>
+                </>
+              ) : (
+              <>
+              <Field label="Currency">
+                <Select
+                  value="INR"
+                  onValueChange={(code) => {
+                    if (code === "INR") return;
+                    setExport(true);
+                    setCurrency(code);
+                  }}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CURRENCIES.map((code) => (
+                      <SelectItem key={code} value={code}>
+                        {code}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Picking another currency makes this a foreign (export) invoice.
+                </p>
+              </Field>
               <Field label="Place of supply *">
                 <Select value={placeOfSupply} onValueChange={setPlaceOfSupply}>
                   <SelectTrigger className="w-full">
@@ -341,12 +506,14 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                 </Select>
                 <p className="text-xs text-muted-foreground">
                   {!settings.state
-                    ? "Set your firm's state in Template & Settings to split GST correctly."
+                    ? "Set the company's state in its template to split GST correctly."
                     : totals.isInterState
                       ? "Different state from your firm: IGST applies."
                       : "Same state as your firm: CGST + SGST apply."}
                 </p>
               </Field>
+              </>
+              )}
             </CardContent>
           </Card>
 
@@ -355,6 +522,20 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
               <CardTitle>Invoice details</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-4 md:grid-cols-2">
+              <Field label="Company / template">
+                <Select value={templateId} onValueChange={selectTemplate} disabled={isEdit}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Select template" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {templates.map((t) => (
+                      <SelectItem key={t.id} value={t.id}>
+                        {t.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
               <Field label="Invoice number">
                 <Input value={invoiceNumber} onChange={(e) => setInvoiceNumber(e.target.value)} />
               </Field>
@@ -437,8 +618,20 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
+                    {!!settings.customColumns?.length && (
+                      <div className="grid grid-cols-2 gap-3 pl-7 pr-10 sm:grid-cols-4">
+                        {settings.customColumns.map((column) => (
+                          <Field key={column.id} label={column.label}>
+                            <Input
+                              value={item.extra[column.id] ?? ""}
+                              onChange={(e) => updateExtra(index, column.id, e.target.value)}
+                            />
+                          </Field>
+                        ))}
+                      </div>
+                    )}
                     <div className="grid grid-cols-2 gap-3 pl-7 pr-10 sm:grid-cols-4">
-                      <Field label="Qty / Hours">
+                      <Field label={labelOf(settings, "quantity")}>
                         <Input
                           type="number"
                           min="0"
@@ -447,7 +640,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                           onChange={(e) => updateItem(index, "quantity", e.target.value)}
                         />
                       </Field>
-                      <Field label="Rate (₹)">
+                      <Field label={`${labelOf(settings, "rate")} (${isExport ? currency : "INR"})`}>
                         <Input
                           type="number"
                           min="0"
@@ -469,9 +662,16 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                             ))}
                           </SelectContent>
                         </Select>
+                        <p className="text-xs text-muted-foreground">
+                          {totals.isInterState
+                            ? `IGST ${Number(item.taxRate) || 0}%`
+                            : settings.taxDisplay === "single"
+                              ? `GST ${Number(item.taxRate) || 0}%`
+                            : `CGST ${(Number(item.taxRate) || 0) / 2}% + SGST ${(Number(item.taxRate) || 0) / 2}%`}
+                        </p>
                       </Field>
                       <Field label="Amount">
-                        <p className="h-9 flex items-center font-medium">{formatINR(amount)}</p>
+                        <p className="h-9 flex items-center font-medium">{money(amount)}</p>
                       </Field>
                     </div>
                   </div>
@@ -486,7 +686,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
               </Button>
 
               <div className="ml-auto max-w-sm space-y-3 border-t pt-4">
-                <Row label="Sub Total" value={formatINR(totals.subTotal)} />
+                <Row label="Sub Total" value={money(totals.subTotal)} />
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-sm">Discount</span>
                   <div className="flex items-center gap-2">
@@ -509,12 +709,14 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                     </Select>
                   </div>
                 </div>
-                {totals.isInterState ? (
-                  <Row label="IGST" value={formatINR(totals.igst)} />
+                {!totals.isInterState && settings.taxDisplay === "single" ? (
+                  <Row label="GST" value={money(totals.taxTotal)} />
+                ) : totals.isInterState ? (
+                  <Row label="IGST" value={money(totals.igst)} />
                 ) : (
                   <>
-                    <Row label="CGST" value={formatINR(totals.cgst)} />
-                    <Row label="SGST" value={formatINR(totals.sgst)} />
+                    <Row label="CGST" value={money(totals.cgst)} />
+                    <Row label="SGST" value={money(totals.sgst)} />
                   </>
                 )}
                 <div className="flex items-center justify-between gap-3">
@@ -529,7 +731,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                 </div>
                 <div className="flex justify-between border-t pt-3 text-lg font-bold">
                   <span>Total</span>
-                  <span>{formatINR(totals.total)}</span>
+                  <span>{money(totals.total)}</span>
                 </div>
               </div>
             </CardContent>
@@ -558,6 +760,12 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
               {isEdit ? (isDraft ? "Save Draft" : "Save Changes") : "Save as Draft"}
             </Button>
             {isDraft && (
+              <Button variant="outline" onClick={() => save("unpaid")} disabled={!!saving}>
+                {saving === "unpaid" && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                Save
+              </Button>
+            )}
+            {isDraft && (
               <Button onClick={() => save("sent")} disabled={!!saving}>
                 {saving === "sent" && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                 Save and Mark as Sent
@@ -584,6 +792,10 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                   billingAddress,
                   customerGstin,
                   placeOfSupply,
+                  currency: isExport ? currency : "INR",
+                  exchangeRate: Number(exchangeRate) || 0,
+                  exportType: isExport ? exportType : null,
+                  customerCountry: isExport ? customerCountry : null,
                   items: parsedItems,
                   discountType,
                   discountValue: Number(discountValue) || 0,

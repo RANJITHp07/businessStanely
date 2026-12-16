@@ -1,24 +1,51 @@
 import prisma from "@/lib/prisma";
 import {
   calculateInvoiceTotals,
+  CURRENCIES,
+  EXPORT_PLACE,
   DEFAULT_INVOICE_SETTINGS,
+  LABELS,
+  MAX_CUSTOM_COLUMNS,
+  REMOVABLE_COLUMNS,
+  TAX_DISPLAYS,
   PAYMENT_MODES,
   round2,
   type InvoiceItemInput,
 } from "@/lib/invoice";
 
-/** The single settings row, created with defaults on first use. */
-export async function getInvoiceSettings() {
-  const existing = await prisma.invoiceSettings.findFirst();
-  if (existing) return existing;
-  return prisma.invoiceSettings.create({ data: {} });
+/** Every template, default first, including deleted ones. */
+export function getAllTemplates() {
+  return prisma.invoiceTemplate.findMany({
+    orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+  });
+}
+
+/** Validates a template body from the editor. */
+export function sanitizeTemplateInput(body: Record<string, unknown>) {
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name) throw new InvoiceInputError("Template name is required.");
+  const data: Record<string, unknown> & { name: string } = { ...sanitizeSettingsInput(body), name };
+  return data;
+}
+
+/** Two series with one prefix would produce the same invoice numbers. */
+export async function assertPrefixFree(prefix: unknown, ownId?: string) {
+  if (typeof prefix !== "string") return;
+  const clash = (await getAllTemplates()).find(
+    (t) => t.id !== ownId && t.numberPrefix.toLowerCase() === prefix.toLowerCase(),
+  );
+  if (clash) {
+    throw new InvoiceInputError(
+      `Invoice prefix "${prefix}" is already used by ${clash.deletedAt ? "the deleted " : ""}template "${clash.name}".`,
+    );
+  }
 }
 
 const STRING_FIELDS = [
   "businessName", "addressLine1", "addressLine2", "city", "state", "pincode",
   "country", "gstin", "pan", "email", "phone", "website", "numberPrefix",
   "defaultNotes", "defaultTerms", "bankName", "bankAccountName",
-  "bankAccountNumber", "bankIfsc", "bankBranch", "upiId", "templateStyle",
+  "bankAccountNumber", "bankIfsc", "bankBranch", "upiId", "lutNumber", "swiftCode", "iban", "bankAddress", "templateStyle",
   "accentColor", "documentTitle", "signatoryLabel", "footerText",
 ] as const;
 const BOOLEAN_FIELDS = ["showLogo", "showSacColumn", "showBankDetails", "showSignature"] as const;
@@ -41,7 +68,7 @@ function sanitizeImage(value: unknown): string | null | undefined {
 
 export class InvoiceInputError extends Error {}
 
-/** Whitelists and type-checks a settings update from the admin form. */
+/** Whitelists and type-checks the settings fields of a template. */
 export function sanitizeSettingsInput(body: Record<string, unknown>) {
   const data: Record<string, unknown> = {};
   for (const field of STRING_FIELDS) {
@@ -74,6 +101,32 @@ export function sanitizeSettingsInput(body: Record<string, unknown>) {
   if (data.accentColor && !/^#[0-9a-fA-F]{6}$/.test(data.accentColor as string)) {
     data.accentColor = DEFAULT_INVOICE_SETTINGS.accentColor;
   }
+  if (body.labels && typeof body.labels === "object") {
+    const labels = body.labels as Record<string, unknown>;
+    data.labels = Object.fromEntries(
+      Object.keys(LABELS).flatMap((key) => {
+        const text = String(labels[key] ?? "").trim().slice(0, 40);
+        return text ? [[key, text]] : [];
+      }),
+    );
+  }
+  if (Array.isArray(body.customColumns)) {
+    data.customColumns = (body.customColumns as { id?: unknown; label?: unknown }[])
+      .map((c) => ({ id: String(c?.id ?? ""), label: String(c?.label ?? "").trim().slice(0, 30) }))
+      .filter((c) => /^[a-z0-9]+$/i.test(c.id) && c.label)
+      .slice(0, MAX_CUSTOM_COLUMNS);
+  }
+  if (Array.isArray(body.savedColors)) {
+    data.savedColors = [...new Set(body.savedColors.map(String))]
+      .filter((color) => /^#[0-9a-fA-F]{6}$/.test(color))
+      .slice(0, 12);
+  }
+  if (Array.isArray(body.hiddenColumns)) {
+    const hidden = body.hiddenColumns;
+    // HSN/SAC has its own showSacColumn flag.
+    data.hiddenColumns = REMOVABLE_COLUMNS.map((c) => c.key).filter((key) => key !== "sac" && hidden.includes(key));
+  }
+  if (TAX_DISPLAYS.some((option) => option.value === body.taxDisplay)) data.taxDisplay = body.taxDisplay;
   const logo = sanitizeImage(body.logo);
   if (logo !== undefined) data.logo = logo;
   const signature = sanitizeImage(body.signature);
@@ -110,7 +163,21 @@ export function buildInvoiceFields(
   const rawItems = (Array.isArray(body.items) ? (body.items as InvoiceItemInput[]) : []).filter(
     (item) => item && (String(item.name ?? "").trim() || Number(item.rate) > 0),
   );
+  const isExport = placeOfSupply === EXPORT_PLACE;
+  const exportType = !isExport ? null : body.exportType === "igst" ? "igst" : "lut";
+  const currency =
+    isExport && CURRENCIES.includes(body.currency as (typeof CURRENCIES)[number])
+      ? (body.currency as string)
+      : "INR";
+  const exchangeRate = currency === "INR" ? 1 : Number(body.exchangeRate);
+  if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) {
+    throw new InvoiceInputError(`Enter the INR exchange rate for ${currency}.`);
+  }
+  const customerCountry = isExport ? optionalString(body.customerCountry) : null;
+  if (isExport && !customerCountry) throw new InvoiceInputError("Customer country is required for export invoices.");
+
   const totals = calculateInvoiceTotals({
+    zeroRated: exportType === "lut",
     items: rawItems,
     discountType: body.discountType === "amount" ? "amount" : "percent",
     discountValue: Number(body.discountValue) || 0,
@@ -118,7 +185,14 @@ export function buildInvoiceFields(
     placeOfSupply,
     firmState,
   });
-  const items = totals.items.filter((item) => item.name);
+  const items = totals.items
+    .filter((item) => item.name)
+    .map((item) => ({
+      ...item,
+      extra: Object.fromEntries(
+        Object.entries(item.extra ?? {}).map(([id, value]) => [id, String(value).trim().slice(0, 100)]),
+      ),
+    }));
   if (items.length === 0) throw new InvoiceInputError("Add at least one item.");
   if (items.length !== totals.items.length) {
     throw new InvoiceInputError("Every item needs a name.");
@@ -142,8 +216,12 @@ export function buildInvoiceFields(
     customerEmail: optionalString(body.customerEmail),
     customerPhone: optionalString(body.customerPhone),
     billingAddress: optionalString(body.billingAddress),
-    customerGstin: optionalString(body.customerGstin)?.toUpperCase() ?? null,
+    customerGstin: isExport ? null : (optionalString(body.customerGstin)?.toUpperCase() ?? null),
     placeOfSupply,
+    currency,
+    exchangeRate,
+    exportType,
+    customerCountry,
     items,
     discountType: body.discountType === "amount" ? "amount" : "percent",
     discountValue: Math.max(0, Number(body.discountValue) || 0),

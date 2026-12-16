@@ -7,6 +7,7 @@ import { toast } from "react-toastify";
 import {
   ArrowLeft,
   Ban,
+  CheckCircle2,
   Download,
   Edit,
   IndianRupee,
@@ -42,7 +43,7 @@ import { InvoiceDocument } from "@/components/invoice/InvoiceDocument";
 import { ScaledPreview } from "@/components/invoice/ScaledPreview";
 import {
   formatDate,
-  formatINR,
+  formatMoney,
   getDisplayStatus,
   PAYMENT_MODES,
   STATUS_STYLES,
@@ -140,6 +141,20 @@ export default function InvoiceDetailPage() {
     }
   };
 
+  // Shortcut for "paid in full today"; removing the payment below undoes it.
+  const markPaid = async () => {
+    if (!invoice) return;
+    const data = await request(
+      `/api/invoices/${id}/payments`,
+      {
+        method: "POST",
+        body: JSON.stringify({ amount: invoice.balanceDue, date: toDateInput(), mode: "Other" }),
+      },
+      "Invoice marked as paid",
+    );
+    if (data) setInvoice(data);
+  };
+
   const removePayment = async (index: number) => {
     const data = await request(
       `/api/invoices/${id}/payments?index=${index}`,
@@ -167,8 +182,8 @@ export default function InvoiceDetailPage() {
     const body = [
       `Dear ${invoice.customerName},`,
       "",
-      `Please find invoice ${invoice.invoiceNumber} for ${formatINR(invoice.total)}, due on ${formatDate(invoice.dueDate)}.`,
-      `Balance due: ${formatINR(invoice.balanceDue)}.`,
+      `Please find invoice ${invoice.invoiceNumber} for ${formatMoney(invoice.total, invoice.currency)}, due on ${formatDate(invoice.dueDate)}.`,
+      `Balance due: ${formatMoney(invoice.balanceDue, invoice.currency)}.`,
       "",
       "The invoice PDF is attached.",
       "",
@@ -187,6 +202,7 @@ export default function InvoiceDetailPage() {
     );
   }
 
+  const money = (value: number) => formatMoney(value, invoice.currency);
   const status = getDisplayStatus(invoice);
   const isVoid = invoice.status === "Void";
 
@@ -223,9 +239,14 @@ export default function InvoiceDetailPage() {
           <Button variant="outline" size="sm" onClick={emailInvoice}>
             <Mail className="h-4 w-4 mr-2" /> Email
           </Button>
-          {invoice.status === "Draft" && (
+          {(invoice.status === "Draft" || invoice.status === "Unpaid") && (
             <Button size="sm" variant="outline" onClick={markSent} disabled={busy}>
               <Send className="h-4 w-4 mr-2" /> Mark as Sent
+            </Button>
+          )}
+          {!isVoid && invoice.status !== "Draft" && invoice.balanceDue > 0 && (
+            <Button size="sm" className="bg-green-600 hover:bg-green-700" onClick={markPaid} disabled={busy}>
+              <CheckCircle2 className="h-4 w-4 mr-2" /> Mark as Paid
             </Button>
           )}
           {!isVoid && invoice.balanceDue > 0 && (
@@ -265,9 +286,9 @@ export default function InvoiceDetailPage() {
               <CardTitle className="text-base">Summary</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
-              <SummaryRow label="Total" value={formatINR(invoice.total)} />
-              <SummaryRow label="Paid" value={formatINR(invoice.amountPaid)} />
-              <SummaryRow label="Balance due" value={formatINR(invoice.balanceDue)} bold />
+              <SummaryRow label="Total" value={money(invoice.total)} />
+              <SummaryRow label="Paid" value={money(invoice.amountPaid)} />
+              <SummaryRow label="Balance due" value={money(invoice.balanceDue)} bold />
               <SummaryRow label="Invoice date" value={formatDate(invoice.invoiceDate)} />
               <SummaryRow label="Due date" value={formatDate(invoice.dueDate)} />
               {invoice.sentAt && <SummaryRow label="Sent on" value={formatDate(invoice.sentAt)} />}
@@ -284,7 +305,7 @@ export default function InvoiceDetailPage() {
               {invoice.payments.map((p, index) => (
                 <div key={index} className="flex items-start justify-between gap-2 border-b pb-2 last:border-0">
                   <div>
-                    <p className="font-medium">{formatINR(p.amount)}</p>
+                    <p className="font-medium">{money(p.amount)}</p>
                     <p className="text-xs text-muted-foreground">
                       {formatDate(p.date)} · {p.mode}
                       {p.reference ? ` · ${p.reference}` : ""}
@@ -315,7 +336,7 @@ export default function InvoiceDetailPage() {
           </DialogHeader>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>Amount received (₹)</Label>
+              <Label>Amount received ({invoice.currency || "INR"})</Label>
               <Input
                 type="number"
                 min="0"
@@ -323,7 +344,7 @@ export default function InvoiceDetailPage() {
                 value={payment.amount}
                 onChange={(e) => setPayment({ ...payment, amount: e.target.value })}
               />
-              <p className="text-xs text-muted-foreground">Balance due: {formatINR(invoice.balanceDue)}</p>
+              <p className="text-xs text-muted-foreground">Balance due: {money(invoice.balanceDue)}</p>
             </div>
             <div className="space-y-2">
               <Label>Payment date</Label>

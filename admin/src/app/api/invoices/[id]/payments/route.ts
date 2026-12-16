@@ -37,8 +37,9 @@ export async function POST(req: NextRequest, { params }: Params) {
         payments,
         amountPaid,
         balanceDue,
-        status: balanceDue <= 0 ? "Paid" : "Sent",
-        sentAt: invoice.sentAt ?? new Date(),
+        // A plain-saved invoice stays unsent however it is paid.
+        status: balanceDue <= 0 ? "Paid" : invoice.status === "Unpaid" ? "Unpaid" : "Sent",
+        sentAt: invoice.status === "Unpaid" ? null : (invoice.sentAt ?? new Date()),
       },
     });
     return NextResponse.json(updated);
@@ -77,7 +78,7 @@ export async function DELETE(req: NextRequest, { params }: Params) {
         payments,
         amountPaid,
         balanceDue,
-        status: balanceDue <= 0 ? "Paid" : "Sent",
+        status: balanceDue <= 0 ? "Paid" : invoice.sentAt ? "Sent" : "Unpaid",
       },
     });
     return NextResponse.json(updated);

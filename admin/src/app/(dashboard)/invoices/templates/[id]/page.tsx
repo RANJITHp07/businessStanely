@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { toast } from "react-toastify";
-import { ArrowLeft, Loader2, Upload, X } from "lucide-react";
+import { ArrowLeft, Loader2, Plus, Trash2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -12,38 +12,84 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { InvoiceDocument, type InvoiceDocumentData } from "@/components/invoice/InvoiceDocument";
+import { InvoiceDocument } from "@/components/invoice/InvoiceDocument";
+import { sampleInvoice } from "@/components/invoice/sampleInvoice";
 import { ScaledPreview } from "@/components/invoice/ScaledPreview";
 import {
-  addDays,
   DEFAULT_INVOICE_SETTINGS,
   formatInvoiceNumber,
   INDIAN_STATES,
+  LABELS,
+  MAX_CUSTOM_COLUMNS,
+  REMOVABLE_COLUMNS,
+  type LabelKey,
+  pickSettings,
+  TAX_DISPLAYS,
   TAX_RATES,
   TEMPLATE_STYLES,
-  toDateInput,
   type InvoiceSettings,
+  type InvoiceTemplate,
 } from "@/lib/invoice";
 
 const MAX_IMAGE_BYTES = 500 * 1024;
 
 const ACCENT_PRESETS = ["#1d4ed8", "#0f766e", "#7c3aed", "#b91c1c", "#c2410c", "#111827"];
 
-export default function InvoiceSettingsPage() {
+/** Edit one company's template; the id "new" creates one. */
+export default function InvoiceTemplateEditorPage() {
+  const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const isNew = id === "new";
+  const [name, setName] = useState("");
   const [settings, setSettings] = useState<InvoiceSettings>(DEFAULT_INVOICE_SETTINGS);
+  const [savedNextNumber, setSavedNextNumber] = useState<number>();
   const [loading, setLoading] = useState(true);
+  const [sharedColors, setSharedColors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    fetch("/api/invoices/settings", { cache: "no-store" })
+    fetch("/api/invoices/templates", { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const templates: InvoiceTemplate[] = await res.json();
+        setSharedColors(templates.flatMap((t) => t.savedColors ?? []));
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (isNew) {
+      // A new company needs its own series, so the prefix starts empty.
+      setSettings({ ...DEFAULT_INVOICE_SETTINGS, numberPrefix: "" });
+      setLoading(false);
+      return;
+    }
+    fetch("/api/invoices/templates", { cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) throw new Error();
-        setSettings({ ...DEFAULT_INVOICE_SETTINGS, ...(await res.json()) });
+        const templates: InvoiceTemplate[] = await res.json();
+        const template = templates.find((t) => t.id === id && !t.deletedAt);
+        if (!template) throw new Error();
+        setName(template.name);
+        setSettings(pickSettings(template));
+        setSavedNextNumber(template.nextNumber);
+        setLoading(false);
       })
-      .catch(() => toast.error("Failed to load invoice settings"))
-      .finally(() => setLoading(false));
-  }, []);
+      .catch(() => {
+        toast.error("Failed to load template");
+        router.push("/invoices/templates");
+      });
+  }, [id, isNew, router]);
+
+  const deleteColor = async (color: string) => {
+    const res = await fetch(`/api/invoices/templates/colors?color=${encodeURIComponent(color)}`, {
+      method: "DELETE",
+    }).catch(() => null);
+    if (!res?.ok) return toast.error("Failed to delete colour");
+    setSharedColors((prev) => prev.filter((c) => c !== color));
+    setSettings((prev) => ({ ...prev, savedColors: (prev.savedColors ?? []).filter((c) => c !== color) }));
+    toast.success("Colour deleted");
+  };
 
   const set = <K extends keyof InvoiceSettings>(key: K, value: InvoiceSettings[K]) =>
     setSettings((prev) => ({ ...prev, [key]: value }));
@@ -58,23 +104,31 @@ export default function InvoiceSettingsPage() {
   };
 
   const save = async () => {
+    if (!name.trim()) return toast.error("Template name is required");
+    if (!settings.numberPrefix.trim()) return toast.error("Invoice prefix is required (Numbering tab)");
     setSaving(true);
     try {
-      const res = await fetch("/api/invoices/settings", {
-        method: "PUT",
+      const res = await fetch(isNew ? "/api/invoices/templates" : `/api/invoices/templates/${id}`, {
+        method: isNew ? "POST" : "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
+        // An untouched counter is left out so saving never rewinds the series.
+        body: JSON.stringify({
+          ...settings,
+          name,
+          nextNumber: settings.nextNumber === savedNextNumber ? undefined : settings.nextNumber,
+        }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to save settings");
-      setSettings({ ...DEFAULT_INVOICE_SETTINGS, ...data });
-      toast.success("Invoice template saved");
+      if (!res.ok) throw new Error(data.error || "Failed to save template");
+      toast.success("Template saved");
+      router.replace("/invoices/templates");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Something went wrong");
-    } finally {
       setSaving(false);
     }
   };
+
+  const columns = settings.customColumns ?? [];
 
   if (loading) {
     return (
@@ -84,71 +138,40 @@ export default function InvoiceSettingsPage() {
     );
   }
 
-  const today = toDateInput();
-  const sample: InvoiceDocumentData = {
-    invoiceNumber: formatInvoiceNumber(settings.numberPrefix, settings.nextNumber, settings.numberPadding),
-    invoiceDate: today,
-    dueDate: addDays(today, settings.paymentTermsDays),
-    paymentTerms: settings.paymentTermsDays ? `Net ${settings.paymentTermsDays}` : "Due on Receipt",
-    customerName: "Sample Client Pvt Ltd",
-    billingAddress: "12, MG Road\nKochi, Kerala 682016",
-    customerGstin: "32ABCDE1234F1Z5",
-    customerEmail: "accounts@sampleclient.in",
-    placeOfSupply: settings.state || "Kerala",
-    items: [
-      {
-        name: "Legal Consultation",
-        description: "Advisory on company incorporation",
-        sac: "998211",
-        quantity: 2,
-        rate: 5000,
-        taxRate: settings.defaultTaxRate,
-      },
-      {
-        name: "Contract Drafting",
-        description: "Shareholders' agreement",
-        sac: "998212",
-        quantity: 1,
-        rate: 15000,
-        taxRate: settings.defaultTaxRate,
-      },
-    ],
-    discountType: "percent",
-    discountValue: 0,
-    adjustment: 0,
-    notes: settings.defaultNotes,
-    terms: settings.defaultTerms,
-  };
-
   return (
     <div className="container mx-auto p-4 md:p-6 max-w-[1500px]">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={() => router.push("/invoices")} aria-label="Back">
+          <Button variant="ghost" size="icon" onClick={() => router.push("/invoices/templates")} aria-label="Back">
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div>
-            <h1 className="text-2xl font-bold">Invoice Template &amp; Settings</h1>
+            <h1 className="text-2xl font-bold">{isNew ? "New Template" : "Edit Template"}</h1>
             <p className="text-sm text-muted-foreground">
-              Used for every invoice. Changes show in the preview straight away.
+              Changes apply to new invoices only.
             </p>
           </div>
         </div>
         <Button onClick={save} disabled={saving}>
           {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-          Save settings
+          Save template
         </Button>
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,620px)]">
         <Card className="min-w-0">
           <CardContent className="pt-6">
+            <div className="space-y-2 mb-6">
+              <Label>Template name</Label>
+              <Input value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
             <Tabs defaultValue="firm">
               <TabsList className="flex flex-wrap h-auto">
                 <TabsTrigger value="firm">Firm details</TabsTrigger>
                 <TabsTrigger value="template">Template</TabsTrigger>
                 <TabsTrigger value="numbering">Numbering &amp; defaults</TabsTrigger>
                 <TabsTrigger value="payment">Payment details</TabsTrigger>
+                <TabsTrigger value="table">Table &amp; headings</TabsTrigger>
               </TabsList>
 
               <TabsContent value="firm" className="mt-6 grid gap-4 md:grid-cols-2">
@@ -211,18 +234,34 @@ export default function InvoiceSettingsPage() {
                 </div>
                 <div className="space-y-2">
                   <Label>Accent colour</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Pick a colour, press Save colour, then Save template to keep it.
+                  </p>
                   <div className="flex flex-wrap items-center gap-2">
-                    {ACCENT_PRESETS.map((color) => (
-                      <button
-                        key={color}
-                        type="button"
-                        aria-label={`Use ${color}`}
-                        onClick={() => set("accentColor", color)}
-                        className={`h-8 w-8 rounded-full border-2 ${
-                          settings.accentColor === color ? "border-gray-900" : "border-white shadow"
-                        }`}
-                        style={{ backgroundColor: color }}
-                      />
+                    {[...new Set([...ACCENT_PRESETS, ...sharedColors, ...(settings.savedColors ?? [])])].map((color) => (
+                      <span key={color} className="relative">
+                        <button
+                          type="button"
+                          aria-label={`Use ${color}`}
+                          onClick={() => set("accentColor", color)}
+                          className={`block h-8 w-8 rounded-full border-2 ${
+                            settings.accentColor === color ? "border-gray-900" : "border-white shadow"
+                          }`}
+                          style={{ backgroundColor: color }}
+                        />
+                        {/* Built-in colours stay; only saved ones can go. */}
+                        {!ACCENT_PRESETS.includes(color) && (
+                          <button
+                            type="button"
+                            aria-label={`Delete ${color}`}
+                            title="Delete colour"
+                            onClick={() => deleteColor(color)}
+                            className="absolute -right-1.5 -top-1.5 rounded-full bg-red-600 p-0.5 text-white"
+                          >
+                            <X className="h-2.5 w-2.5" />
+                          </button>
+                        )}
+                      </span>
                     ))}
                     <Input
                       type="color"
@@ -230,6 +269,17 @@ export default function InvoiceSettingsPage() {
                       value={settings.accentColor}
                       onChange={(e) => set("accentColor", e.target.value)}
                     />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={[...ACCENT_PRESETS, ...sharedColors, ...(settings.savedColors ?? [])].includes(
+                        settings.accentColor,
+                      )}
+                      onClick={() => set("savedColors", [...(settings.savedColors ?? []), settings.accentColor])}
+                    >
+                      Save colour
+                    </Button>
                   </div>
                 </div>
                 <div className="grid gap-4 md:grid-cols-2">
@@ -313,6 +363,27 @@ export default function InvoiceSettingsPage() {
                     </SelectContent>
                   </Select>
                 </div>
+                <div className="space-y-2">
+                  <Label>GST type</Label>
+                  <Select value={settings.taxDisplay ?? "split"} onValueChange={(v) => set("taxDisplay", v)}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TAX_DISPLAYS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    {settings.taxDisplay === "single"
+                      ? `Same state: GST ${settings.defaultTaxRate}%.`
+                      : `Same state: CGST ${settings.defaultTaxRate / 2}% + SGST ${settings.defaultTaxRate / 2}%.`}{" "}
+                    Other state or country: IGST {settings.defaultTaxRate}%.
+                  </p>
+                </div>
                 <NumberField
                   label="Default payment terms (days)"
                   value={settings.paymentTermsDays}
@@ -341,6 +412,88 @@ export default function InvoiceSettingsPage() {
                 <TextField label="IFSC" value={settings.bankIfsc} onChange={(v) => set("bankIfsc", v.toUpperCase())} />
                 <TextField label="Branch" value={settings.bankBranch} onChange={(v) => set("bankBranch", v)} />
                 <TextField label="UPI ID" value={settings.upiId} onChange={(v) => set("upiId", v)} />
+                <p className="text-sm font-medium md:col-span-2 mt-2">For foreign invoices</p>
+                <TextField label="SWIFT / BIC code" value={settings.swiftCode} onChange={(v) => set("swiftCode", v.toUpperCase())} />
+                <TextField label="IBAN" value={settings.iban} onChange={(v) => set("iban", v.toUpperCase())} />
+                <TextField label="Bank address" value={settings.bankAddress} onChange={(v) => set("bankAddress", v)} />
+                <TextField label="LUT number (ARN)" value={settings.lutNumber} onChange={(v) => set("lutNumber", v.toUpperCase())} />
+              </TabsContent>
+
+              <TabsContent value="table" className="mt-6 space-y-6">
+                <div className="space-y-2">
+                  <Label>Standard columns</Label>
+                  {REMOVABLE_COLUMNS.map(({ key, label }) => {
+                    const hidden = settings.hiddenColumns ?? [];
+                    const removed = key === "sac" ? !settings.showSacColumn : hidden.includes(key);
+                    const toggle = () =>
+                      key === "sac"
+                        ? set("showSacColumn", removed)
+                        : set("hiddenColumns", removed ? hidden.filter((k) => k !== key) : [...hidden, key]);
+                    return (
+                      <div key={key} className="flex items-center justify-between gap-2 rounded-md border px-3 py-1.5">
+                        <span className={`text-sm ${removed ? "text-muted-foreground line-through" : ""}`}>{label}</span>
+                        <Button type="button" variant="ghost" size="sm" className={removed ? "" : "text-red-600"} onClick={toggle}>
+                          {removed ? "Restore" : <Trash2 className="h-4 w-4" aria-label={`Delete ${label}`} />}
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="space-y-2">
+                  <Label>Extra item columns (up to {MAX_CUSTOM_COLUMNS})</Label>
+                  {columns.map((column) => (
+                    <div key={column.id} className="flex gap-2">
+                      <Input
+                        value={column.label}
+                        placeholder="Column name, e.g. Matter No."
+                        onChange={(e) =>
+                          set(
+                            "customColumns",
+                            columns.map((c) => (c.id === column.id ? { ...c, label: e.target.value } : c)),
+                          )
+                        }
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="text-red-600"
+                        aria-label="Remove column"
+                        onClick={() => set("customColumns", columns.filter((c) => c.id !== column.id))}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={columns.length >= MAX_CUSTOM_COLUMNS}
+                    onClick={() =>
+                      set("customColumns", [...columns, { id: Date.now().toString(36), label: "New column" }])
+                    }
+                  >
+                    <Plus className="h-4 w-4 mr-2" /> Add column
+                  </Button>
+                </div>
+                <div className="space-y-2">
+                  <Label>Rename headings</Label>
+                  <p className="text-xs text-muted-foreground">Leave blank to keep the standard wording.</p>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {(Object.keys(LABELS) as LabelKey[]).map((key) => (
+                      <div key={key} className="space-y-1 min-w-0">
+                        <Label className="text-xs text-muted-foreground">{LABELS[key]}</Label>
+                        <Input
+                          maxLength={40}
+                          placeholder={LABELS[key]}
+                          value={settings.labels?.[key] ?? ""}
+                          onChange={(e) => set("labels", { ...settings.labels, [key]: e.target.value })}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </TabsContent>
             </Tabs>
           </CardContent>
@@ -350,7 +503,7 @@ export default function InvoiceSettingsPage() {
           <div className="xl:sticky xl:top-24 space-y-2">
             <p className="text-sm font-medium text-muted-foreground">Preview with sample data</p>
             <ScaledPreview>
-              <InvoiceDocument settings={settings} invoice={sample} />
+              <InvoiceDocument settings={settings} invoice={sampleInvoice(settings)} />
             </ScaledPreview>
           </div>
         </div>

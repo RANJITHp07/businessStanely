@@ -1115,3 +1115,134 @@ model PageView {
 
   @@map("page_views")
 }
+
+/// Firm-wide invoice settings and template (one row). Edited from the admin
+/// Invoices > Template & Settings page; every invoice is rendered with it.
+model InvoiceSettings {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  // Firm details printed on the invoice
+  businessName String  @default("")
+  logo         String? /// Data URL, kept small so the PDF renders without S3
+  addressLine1 String  @default("")
+  addressLine2 String  @default("")
+  city         String  @default("")
+  state        String  @default("") /// GST state name, decides CGST+SGST vs IGST
+  pincode      String  @default("")
+  country      String  @default("India")
+  gstin        String  @default("")
+  pan          String  @default("")
+  email        String  @default("")
+  phone        String  @default("")
+  website      String  @default("")
+
+  // Numbering: prefix + zero-padded nextNumber, e.g. INV-000001
+  numberPrefix  String @default("INV-")
+  nextNumber    Int    @default(1)
+  numberPadding Int    @default(6)
+
+  // Defaults for new invoices
+  defaultTaxRate   Float  @default(18)
+  paymentTermsDays Int    @default(15)
+  defaultNotes     String @default("Thank you for your business.")
+  defaultTerms     String @default("")
+
+  // Payment details printed on the invoice
+  bankName          String @default("")
+  bankAccountName   String @default("")
+  bankAccountNumber String @default("")
+  bankIfsc          String @default("")
+  bankBranch        String @default("")
+  upiId             String @default("")
+
+  // Template / look
+  templateStyle    String  @default("classic") /// "classic" | "modern" | "minimal"
+  accentColor      String  @default("#1d4ed8")
+  documentTitle    String  @default("TAX INVOICE")
+  showLogo         Boolean @default(true)
+  showSacColumn    Boolean @default(true)
+  showBankDetails  Boolean @default(true)
+  showSignature    Boolean @default(true)
+  signature        String? /// Data URL of the signature / stamp image
+  signatoryLabel   String  @default("Authorized Signatory")
+  footerText       String  @default("This is a computer generated invoice.")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// A line on an invoice. `amount` is quantity * rate before discount and tax.
+type InvoiceItem {
+  name        String
+  description String?
+  sac         String? /// HSN/SAC code
+  quantity    Float
+  rate        Float
+  taxRate     Float
+  amount      Float
+}
+
+type InvoicePayment {
+  amount    Float
+  date      DateTime
+  mode      String /// Cash, Bank Transfer, UPI, Cheque, Card, Other
+  reference String?
+  notes     String?
+  createdAt DateTime @default(now())
+}
+
+/// Customer details are copied onto the invoice when it is saved, so later
+/// edits to the client don't change invoices already issued.
+model Invoice {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  invoiceNumber String   @unique
+  invoiceDate   DateTime
+  dueDate       DateTime
+  paymentTerms  String?
+  reference     String? /// Order / reference number
+
+  /// Base status: Draft | Sent | Paid | Void. "Partially Paid" and "Overdue"
+  /// are derived from payments and dueDate (see lib/invoice.ts).
+  status String @default("Draft")
+
+  clientId        String? @db.ObjectId
+  customerName    String
+  customerEmail   String?
+  customerPhone   String?
+  billingAddress  String?
+  customerGstin   String?
+  placeOfSupply   String /// State name; same as the firm's state => CGST+SGST
+
+  items InvoiceItem[]
+
+  discountType  String @default("percent") /// "percent" | "amount"
+  discountValue Float  @default(0)
+  adjustment    Float  @default(0) /// Round-off or other +/- adjustment
+
+  // Stored totals, recomputed on the server on every save
+  subTotal       Float @default(0)
+  discountAmount Float @default(0)
+  taxableAmount  Float @default(0)
+  cgst           Float @default(0)
+  sgst           Float @default(0)
+  igst           Float @default(0)
+  total          Float @default(0)
+  amountPaid     Float @default(0)
+  balanceDue     Float @default(0)
+
+  payments InvoicePayment[]
+
+  notes String?
+  terms String?
+
+  sentAt DateTime?
+  voidAt DateTime?
+
+  createdByUserId String?  @db.ObjectId
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([status])
+  @@index([clientId])
+  @@index([invoiceDate])
+}

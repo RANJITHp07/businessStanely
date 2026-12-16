@@ -1,0 +1,411 @@
+// Invoice maths, formatting and shared types. Pure functions only: the
+// invoice form uses them for the live preview and the API uses the same code
+// to recompute totals, so what the admin sees is what gets saved.
+
+export const INDIAN_STATES = [
+  "Andaman and Nicobar Islands",
+  "Andhra Pradesh",
+  "Arunachal Pradesh",
+  "Assam",
+  "Bihar",
+  "Chandigarh",
+  "Chhattisgarh",
+  "Dadra and Nagar Haveli and Daman and Diu",
+  "Delhi",
+  "Goa",
+  "Gujarat",
+  "Haryana",
+  "Himachal Pradesh",
+  "Jammu and Kashmir",
+  "Jharkhand",
+  "Karnataka",
+  "Kerala",
+  "Ladakh",
+  "Lakshadweep",
+  "Madhya Pradesh",
+  "Maharashtra",
+  "Manipur",
+  "Meghalaya",
+  "Mizoram",
+  "Nagaland",
+  "Odisha",
+  "Puducherry",
+  "Punjab",
+  "Rajasthan",
+  "Sikkim",
+  "Tamil Nadu",
+  "Telangana",
+  "Tripura",
+  "Uttar Pradesh",
+  "Uttarakhand",
+  "West Bengal",
+  "Other Territory",
+] as const;
+
+export const TAX_RATES = [0, 5, 12, 18, 28] as const;
+
+export const PAYMENT_MODES = [
+  "Bank Transfer",
+  "UPI",
+  "Cash",
+  "Cheque",
+  "Card",
+  "Other",
+] as const;
+
+export const TEMPLATE_STYLES = [
+  { value: "classic", label: "Classic" },
+  { value: "modern", label: "Modern" },
+  { value: "minimal", label: "Minimal" },
+] as const;
+
+export type InvoiceStatus =
+  | "Draft"
+  | "Sent"
+  | "Partially Paid"
+  | "Paid"
+  | "Overdue"
+  | "Void";
+
+export interface InvoiceItemInput {
+  name: string;
+  description?: string | null;
+  sac?: string | null;
+  quantity: number;
+  rate: number;
+  taxRate: number;
+}
+
+export interface InvoiceItem extends InvoiceItemInput {
+  amount: number;
+}
+
+export interface InvoicePayment {
+  amount: number;
+  date: string;
+  mode: string;
+  reference?: string | null;
+  notes?: string | null;
+}
+
+export interface InvoiceSettings {
+  businessName: string;
+  logo?: string | null;
+  addressLine1: string;
+  addressLine2: string;
+  city: string;
+  state: string;
+  pincode: string;
+  country: string;
+  gstin: string;
+  pan: string;
+  email: string;
+  phone: string;
+  website: string;
+  numberPrefix: string;
+  nextNumber: number;
+  numberPadding: number;
+  defaultTaxRate: number;
+  paymentTermsDays: number;
+  defaultNotes: string;
+  defaultTerms: string;
+  bankName: string;
+  bankAccountName: string;
+  bankAccountNumber: string;
+  bankIfsc: string;
+  bankBranch: string;
+  upiId: string;
+  templateStyle: string;
+  accentColor: string;
+  documentTitle: string;
+  showLogo: boolean;
+  showSacColumn: boolean;
+  showBankDetails: boolean;
+  showSignature: boolean;
+  signature?: string | null;
+  signatoryLabel: string;
+  footerText: string;
+}
+
+export interface Invoice {
+  id: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  dueDate: string;
+  paymentTerms?: string | null;
+  reference?: string | null;
+  status: string;
+  clientId?: string | null;
+  customerName: string;
+  customerEmail?: string | null;
+  customerPhone?: string | null;
+  billingAddress?: string | null;
+  customerGstin?: string | null;
+  placeOfSupply: string;
+  items: InvoiceItem[];
+  discountType: string;
+  discountValue: number;
+  adjustment: number;
+  subTotal: number;
+  discountAmount: number;
+  taxableAmount: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  total: number;
+  amountPaid: number;
+  balanceDue: number;
+  payments: InvoicePayment[];
+  notes?: string | null;
+  terms?: string | null;
+  sentAt?: string | null;
+  voidAt?: string | null;
+  createdAt?: string;
+}
+
+export const round2 = (value: number) =>
+  Math.round((value + Number.EPSILON) * 100) / 100;
+
+const num = (value: unknown, fallback = 0) => {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : fallback;
+};
+
+export interface InvoiceTotals {
+  items: InvoiceItem[];
+  subTotal: number;
+  discountAmount: number;
+  taxableAmount: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  taxTotal: number;
+  /** Tax per rate, for the tax summary on the invoice. */
+  taxBreakup: { rate: number; taxable: number; tax: number }[];
+  isInterState: boolean;
+  total: number;
+}
+
+/**
+ * Discount applies before tax and is spread over the lines in proportion to
+ * their amount, so each line is taxed at its own rate on its discounted value.
+ * Same state as the firm => CGST + SGST (half each); otherwise IGST.
+ */
+export function calculateInvoiceTotals(input: {
+  items: InvoiceItemInput[];
+  discountType?: string;
+  discountValue?: number;
+  adjustment?: number;
+  placeOfSupply?: string;
+  firmState?: string;
+}): InvoiceTotals {
+  const items: InvoiceItem[] = input.items.map((item) => {
+    const quantity = Math.max(0, num(item.quantity));
+    const rate = Math.max(0, num(item.rate));
+    return {
+      name: String(item.name ?? "").trim(),
+      description: item.description?.toString().trim() || null,
+      sac: item.sac?.toString().trim() || null,
+      quantity,
+      rate,
+      taxRate: Math.max(0, num(item.taxRate)),
+      amount: round2(quantity * rate),
+    };
+  });
+
+  const subTotal = round2(items.reduce((sum, item) => sum + item.amount, 0));
+  const discountValue = Math.max(0, num(input.discountValue));
+  const rawDiscount =
+    input.discountType === "amount"
+      ? discountValue
+      : (subTotal * Math.min(discountValue, 100)) / 100;
+  const discountAmount = round2(Math.min(rawDiscount, subTotal));
+  const discountRatio = subTotal > 0 ? discountAmount / subTotal : 0;
+
+  const breakup = new Map<number, { taxable: number; tax: number }>();
+  for (const item of items) {
+    const taxable = item.amount * (1 - discountRatio);
+    const entry = breakup.get(item.taxRate) ?? { taxable: 0, tax: 0 };
+    entry.taxable += taxable;
+    entry.tax += (taxable * item.taxRate) / 100;
+    breakup.set(item.taxRate, entry);
+  }
+  const taxBreakup = [...breakup.entries()]
+    .map(([rate, v]) => ({ rate, taxable: round2(v.taxable), tax: round2(v.tax) }))
+    .sort((a, b) => a.rate - b.rate);
+
+  const taxTotal = round2(taxBreakup.reduce((sum, row) => sum + row.tax, 0));
+  const isInterState =
+    !!input.placeOfSupply &&
+    !!input.firmState &&
+    input.placeOfSupply.trim().toLowerCase() !== input.firmState.trim().toLowerCase();
+
+  const cgst = isInterState ? 0 : round2(taxTotal / 2);
+  const sgst = isInterState ? 0 : round2(taxTotal - cgst);
+  const igst = isInterState ? taxTotal : 0;
+  const taxableAmount = round2(subTotal - discountAmount);
+  const adjustment = round2(num(input.adjustment));
+
+  return {
+    items,
+    subTotal,
+    discountAmount,
+    taxableAmount,
+    cgst,
+    sgst,
+    igst,
+    taxTotal,
+    taxBreakup,
+    isInterState,
+    total: round2(taxableAmount + taxTotal + adjustment),
+  };
+}
+
+/** What the invoice list and badges show: Draft/Void/Paid as stored, else
+ * Overdue once the due date has passed, else Partially Paid or Sent. */
+export function getDisplayStatus(
+  invoice: Pick<Invoice, "status" | "dueDate" | "amountPaid" | "balanceDue">,
+  now: Date = new Date(),
+): InvoiceStatus {
+  if (invoice.status === "Draft" || invoice.status === "Void") return invoice.status;
+  if (invoice.balanceDue <= 0) return "Paid";
+  const due = new Date(invoice.dueDate);
+  due.setHours(23, 59, 59, 999);
+  if (due < now) return "Overdue";
+  return invoice.amountPaid > 0 ? "Partially Paid" : "Sent";
+}
+
+export const STATUS_STYLES: Record<InvoiceStatus, string> = {
+  Draft: "bg-gray-100 text-gray-700 border-gray-200",
+  Sent: "bg-blue-100 text-blue-700 border-blue-200",
+  "Partially Paid": "bg-amber-100 text-amber-800 border-amber-200",
+  Paid: "bg-green-100 text-green-700 border-green-200",
+  Overdue: "bg-red-100 text-red-700 border-red-200",
+  Void: "bg-zinc-200 text-zinc-600 border-zinc-300 line-through",
+};
+
+export function formatInvoiceNumber(prefix: string, value: number, padding: number) {
+  return `${prefix}${String(value).padStart(Math.max(0, padding), "0")}`;
+}
+
+export function formatINR(value: number) {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(num(value));
+}
+
+/** Plain number with Indian grouping, for table cells next to a ₹ header. */
+export function formatAmount(value: number) {
+  return new Intl.NumberFormat("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(num(value));
+}
+
+export function formatDate(value?: string | Date | null) {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "-";
+  return date.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+/** yyyy-mm-dd in local time, for <input type="date">. */
+export function toDateInput(value?: string | Date | null) {
+  const date = value ? new Date(value) : new Date();
+  if (Number.isNaN(date.getTime())) return "";
+  const offset = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 10);
+}
+
+export function addDays(dateInput: string, days: number) {
+  const date = new Date(`${dateInput}T00:00:00`);
+  date.setDate(date.getDate() + days);
+  return toDateInput(date);
+}
+
+const ONES = [
+  "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+  "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
+  "Seventeen", "Eighteen", "Nineteen",
+];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+
+function belowThousand(n: number): string {
+  const hundred = Math.floor(n / 100);
+  const rest = n % 100;
+  const parts: string[] = [];
+  if (hundred) parts.push(`${ONES[hundred]} Hundred`);
+  if (rest) {
+    parts.push(rest < 20 ? ONES[rest] : `${TENS[Math.floor(rest / 10)]}${rest % 10 ? ` ${ONES[rest % 10]}` : ""}`);
+  }
+  return parts.join(" ");
+}
+
+function integerToIndianWords(n: number): string {
+  if (n === 0) return "Zero";
+  const crore = Math.floor(n / 10000000);
+  const lakh = Math.floor((n % 10000000) / 100000);
+  const thousand = Math.floor((n % 100000) / 1000);
+  const rest = n % 1000;
+  const parts: string[] = [];
+  if (crore) parts.push(`${integerToIndianWords(crore)} Crore`);
+  if (lakh) parts.push(`${belowThousand(lakh)} Lakh`);
+  if (thousand) parts.push(`${belowThousand(thousand)} Thousand`);
+  if (rest) parts.push(belowThousand(rest));
+  return parts.join(" ");
+}
+
+/** e.g. 1180.5 -> "Indian Rupee One Thousand One Hundred Eighty and Fifty Paise Only" */
+export function amountInWords(value: number) {
+  const amount = Math.abs(round2(num(value)));
+  const rupees = Math.floor(amount);
+  const paise = Math.round((amount - rupees) * 100);
+  const words = `Indian Rupee ${integerToIndianWords(rupees)}`;
+  return `${paise ? `${words} and ${belowThousand(paise)} Paise` : words} Only`;
+}
+
+export const DEFAULT_INVOICE_SETTINGS: InvoiceSettings = {
+  businessName: "",
+  logo: null,
+  addressLine1: "",
+  addressLine2: "",
+  city: "",
+  state: "",
+  pincode: "",
+  country: "India",
+  gstin: "",
+  pan: "",
+  email: "",
+  phone: "",
+  website: "",
+  numberPrefix: "INV-",
+  nextNumber: 1,
+  numberPadding: 6,
+  defaultTaxRate: 18,
+  paymentTermsDays: 15,
+  defaultNotes: "Thank you for your business.",
+  defaultTerms: "",
+  bankName: "",
+  bankAccountName: "",
+  bankAccountNumber: "",
+  bankIfsc: "",
+  bankBranch: "",
+  upiId: "",
+  templateStyle: "classic",
+  accentColor: "#1d4ed8",
+  documentTitle: "TAX INVOICE",
+  showLogo: true,
+  showSacColumn: true,
+  showBankDetails: true,
+  showSignature: true,
+  signature: null,
+  signatoryLabel: "Authorized Signatory",
+  footerText: "This is a computer generated invoice.",
+};

@@ -180,3 +180,25 @@ body {
 .Toastify__toast {
   animation-duration: 0.3s;
 }
+
+/* Invoice PDF: /invoice-print/[id] prints one A4-wide invoice with its colours. */
+@media print {
+  @page {
+    size: A4;
+    margin: 0;
+  }
+  .invoice-document {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    min-height: auto !important;
+  }
+  .invoice-document tr {
+    break-inside: avoid;
+  }
+  /* The root layout pins body to the viewport height; let the invoice run
+     onto more pages instead of being clipped to one. */
+  body:has(.invoice-print-sheet) {
+    height: auto !important;
+    display: block !important;
+  }
+}

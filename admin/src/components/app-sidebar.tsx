@@ -84,7 +84,7 @@ const allItems: MenuItem[] = [
   { title: "Services", url: "/task_category", icon: Boxes },
   { title: "Retainership", url: "/retainership", icon: Boxes },
   { title: "Request Quote", url: "/request-quote", icon: FileText },
-  { title: "Invoices", url: "/invoices", icon: Receipt },
+  { title: "Billing Module", url: "/invoices", icon: Receipt },
   { title: "Lead Source", url: "/lead_source", icon: CircleFadingPlusIcon },
   { title: "WhatsApp", url: "/whatsapp", icon: MessageSquare, newTab: true },
   { title: "Admin", url: "/admin", icon: ShieldUser },

@@ -184,8 +184,7 @@ export default function InvoiceTemplateEditorPage() {
                 <TextField label="Business name" value={settings.businessName} onChange={(v) => set("businessName", v)} />
                 <TextField label="Address line 1" value={settings.addressLine1} onChange={(v) => set("addressLine1", v)} />
                 <TextField label="Address line 2" value={settings.addressLine2} onChange={(v) => set("addressLine2", v)} />
-                <TextField label="City" value={settings.city} onChange={(v) => set("city", v)} />
-                <TextField label="PIN code" value={settings.pincode} onChange={(v) => set("pincode", v)} />
+                <TextField label="District" value={settings.city} onChange={(v) => set("city", v)} />
                 <div className="space-y-2">
                   <Label>State</Label>
                   <Select value={settings.state} onValueChange={(v) => set("state", v)}>
@@ -200,11 +199,9 @@ export default function InvoiceTemplateEditorPage() {
                       ))}
                     </SelectContent>
                   </Select>
-                  <p className="text-xs text-muted-foreground">
-                    Decides CGST + SGST (same state) or IGST (other states).
-                  </p>
                 </div>
                 <TextField label="Country" value={settings.country} onChange={(v) => set("country", v)} />
+                <TextField label="PIN code" value={settings.pincode} onChange={(v) => set("pincode", v)} />
                 <TextField label="GSTIN" value={settings.gstin} onChange={(v) => set("gstin", v.toUpperCase())} />
                 <TextField label="PAN" value={settings.pan} onChange={(v) => set("pan", v.toUpperCase())} />
                 <TextField label="Phone" value={settings.phone} onChange={(v) => set("phone", v)} />
@@ -402,7 +399,19 @@ export default function InvoiceTemplateEditorPage() {
               </TabsContent>
 
               <TabsContent value="payment" className="mt-6 grid gap-4 md:grid-cols-2">
-                <TextField label="Account name" value={settings.bankAccountName} onChange={(v) => set("bankAccountName", v)} />
+                <TextField label="Name" value={settings.bankAccountName} onChange={(v) => set("bankAccountName", v)} />
+                <div className="space-y-2">
+                  <Label>Category of account</Label>
+                  <Select value={settings.bankAccountType || undefined} onValueChange={(v) => set("bankAccountType", v)}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Savings or Current" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Savings">Savings</SelectItem>
+                      <SelectItem value="Current">Current</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
                 <TextField label="Bank name" value={settings.bankName} onChange={(v) => set("bankName", v)} />
                 <TextField
                   label="Account number"

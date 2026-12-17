@@ -44,7 +44,7 @@ export async function assertPrefixFree(prefix: unknown, ownId?: string) {
 const STRING_FIELDS = [
   "businessName", "addressLine1", "addressLine2", "city", "state", "pincode",
   "country", "gstin", "pan", "email", "phone", "website", "numberPrefix",
-  "defaultNotes", "defaultTerms", "bankName", "bankAccountName",
+  "defaultNotes", "defaultTerms", "bankName", "bankAccountName", "bankAccountType",
   "bankAccountNumber", "bankIfsc", "bankBranch", "upiId", "lutNumber", "swiftCode", "iban", "bankAddress", "templateStyle",
   "accentColor", "documentTitle", "signatoryLabel", "footerText",
 ] as const;

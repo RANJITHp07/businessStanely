@@ -86,8 +86,8 @@ export function InvoiceDocument({ settings, invoice }: Props) {
   const firmAddress = [
     settings.addressLine1,
     settings.addressLine2,
-    [settings.city, settings.pincode].filter(Boolean).join(" - "),
-    [settings.state, settings.country].filter(Boolean).join(", "),
+    settings.city,
+    [settings.state, settings.country, settings.pincode].filter(Boolean).join(", "),
   ].filter(Boolean);
 
   const headerBand = style === "modern";
@@ -170,7 +170,6 @@ export function InvoiceDocument({ settings, invoice }: Props) {
           <table className="text-[12px] shrink-0">
             <tbody>
               <MetaRow label={label("invoiceDate")} value={formatDate(invoice.invoiceDate)} />
-              {invoice.paymentTerms && <MetaRow label={label("paymentTerms")} value={invoice.paymentTerms} />}
               <MetaRow label={label("dueDate")} value={formatDate(invoice.dueDate)} />
               {invoice.reference && <MetaRow label={label("reference")} value={invoice.reference} />}
               <MetaRow label={label("placeOfSupply")} value={invoice.placeOfSupply || "-"} />
@@ -323,7 +322,8 @@ export function InvoiceDocument({ settings, invoice }: Props) {
             {hasBank && (
               <div>
                 <p className="text-[11px] font-semibold uppercase text-gray-500">{label("paymentDetails")}</p>
-                {settings.bankAccountName && <p>Account Name: {settings.bankAccountName}</p>}
+                {settings.bankAccountName && <p>Name: {settings.bankAccountName}</p>}
+                {settings.bankAccountType && <p>Account Type: {settings.bankAccountType}</p>}
                 {settings.bankName && <p>Bank: {settings.bankName}</p>}
                 {settings.bankAccountNumber && <p>A/c No: {settings.bankAccountNumber}</p>}
                 {settings.bankIfsc && <p>IFSC: {settings.bankIfsc}</p>}

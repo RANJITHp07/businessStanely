@@ -1149,6 +1149,7 @@ model InvoiceSettings {
   // Payment details printed on the invoice
   bankName          String @default("")
   bankAccountName   String @default("")
+  bankAccountType   String?
   bankAccountNumber String @default("")
   bankIfsc          String @default("")
   bankBranch        String @default("")
@@ -1229,6 +1230,7 @@ model InvoiceTemplate {
   // Payment details printed on the invoice
   bankName          String @default("")
   bankAccountName   String @default("")
+  bankAccountType   String?
   bankAccountNumber String @default("")
   bankIfsc          String @default("")
   bankBranch        String @default("")

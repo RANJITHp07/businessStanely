@@ -187,6 +187,7 @@ export interface InvoiceSettings {
   defaultTerms: string;
   bankName: string;
   bankAccountName: string;
+  bankAccountType: string;
   bankAccountNumber: string;
   bankIfsc: string;
   bankBranch: string;
@@ -521,6 +522,7 @@ export const DEFAULT_INVOICE_SETTINGS: InvoiceSettings = {
   defaultTerms: "",
   bankName: "",
   bankAccountName: "",
+  bankAccountType: "",
   bankAccountNumber: "",
   bankIfsc: "",
   bankBranch: "",

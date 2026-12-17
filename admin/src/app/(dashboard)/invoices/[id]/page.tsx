@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "react-toastify";
@@ -59,6 +59,32 @@ export default function InvoiceDetailPage() {
   const [settings, setSettings] = useState<InvoiceSettings | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const pdfRef = useRef<HTMLDivElement>(null);
+
+  const downloadPdf = async () => {
+    if (!pdfRef.current || !invoice) return;
+    setBusy(true);
+    try {
+      const [{ toPng }, { jsPDF }] = await Promise.all([import("html-to-image"), import("jspdf")]);
+      const node = pdfRef.current;
+      const png = await toPng(node, { pixelRatio: 2, backgroundColor: "#ffffff", cacheBust: true });
+      const pdf = new jsPDF({ unit: "mm", format: "a4" });
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const imgH = (node.offsetHeight / node.offsetWidth) * pageW;
+      let offset = 0;
+      do {
+        if (offset > 0) pdf.addPage();
+        pdf.addImage(png, "PNG", 0, -offset, pageW, imgH);
+        offset += pageH;
+      } while (offset < imgH - 1);
+      pdf.save(`${invoice.invoiceNumber}.pdf`);
+    } catch {
+      toast.error("Could not generate PDF");
+    } finally {
+      setBusy(false);
+    }
+  };
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [confirm, setConfirm] = useState<"" | "void" | "delete">("");
   const [payment, setPayment] = useState({
@@ -233,8 +259,8 @@ export default function InvoiceDetailPage() {
               </Button>
             </Link>
           )}
-          <Button variant="outline" size="sm" onClick={() => window.open(`/invoice-print/${id}`, "_blank")}>
-            <Download className="h-4 w-4 mr-2" /> PDF / Print
+          <Button variant="outline" size="sm" onClick={downloadPdf} disabled={busy}>
+            <Download className="h-4 w-4 mr-2" /> PDF
           </Button>
           <Button variant="outline" size="sm" onClick={emailInvoice}>
             <Mail className="h-4 w-4 mr-2" /> Email
@@ -264,6 +290,18 @@ export default function InvoiceDetailPage() {
               <Trash2 className="h-4 w-4 mr-2" /> Delete
             </Button>
           )}
+        </div>
+      </div>
+
+      <div aria-hidden className="fixed -left-[10000px] top-0">
+        <div ref={pdfRef} className="w-max bg-white">
+          <InvoiceDocument
+            settings={settings}
+            invoice={{
+              ...invoice,
+              statusLabel: status === "Draft" || status === "Void" ? status : undefined,
+            }}
+          />
         </div>
       </div>
 

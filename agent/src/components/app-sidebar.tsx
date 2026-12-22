@@ -13,6 +13,7 @@ import {
   Calendar,
   MessageSquare,
   UserCheck,
+  Receipt,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import Link from "next/link";
@@ -153,6 +154,11 @@ const commonItems: MenuItem[] = [
     icon: UserRoundPen,
   },
   {
+    title: "Billing Module",
+    url: "/invoices",
+    icon: Receipt,
+  },
+  {
     title: "Settings",
     url: "/setting",
     icon: Settings,
@@ -243,6 +249,7 @@ export function AppSidebar() {
         const clientAdvisorCommonItems = commonItemsWithWhatsApp.filter(
           (item) =>
             item.title === "Instructions and Service Records" ||
+            item.title === "Billing Module" ||
             item.title === "Settings" ||
             item.title === "WhatsApp",
         );

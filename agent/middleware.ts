@@ -22,7 +22,8 @@ export async function middleware(request: NextRequest) {
     "/agent",
     "/client",
     "/task",
-    "/setting"
+    "/setting",
+    "/invoices"
   ];
 
   const isPublicRoute = publicRoutes.some((route) => {

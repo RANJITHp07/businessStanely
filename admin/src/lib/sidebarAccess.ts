@@ -35,6 +35,7 @@ const SALES_ITEMS: HideableSidebarItem[] = [
 const COMMON_ITEMS: HideableSidebarItem[] = [
   { key: "/service-records", title: "Instructions and Service Records" },
   { key: "/my-diary", title: "My Diary" },
+  { key: "/invoices", title: "Billing Module" },
   { key: "/whatsapp", title: "WhatsApp" },
 ];
 

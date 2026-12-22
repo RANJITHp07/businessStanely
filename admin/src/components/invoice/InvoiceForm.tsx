@@ -4,14 +4,16 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "react-toastify";
-import { Loader2, Plus, Trash2, Settings2 } from "lucide-react";
+import { Loader2, Pencil, Plus, Trash2, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import SearchableSelect from "@/components/SearchableSelect";
+import { ClientDialog, clientDisplayName, type ClientRecord } from "@/components/invoice/ClientDialog";
 import { InvoiceDocument } from "@/components/invoice/InvoiceDocument";
 import { ScaledPreview } from "@/components/invoice/ScaledPreview";
 import {
@@ -22,6 +24,7 @@ import {
   EXPORT_TYPES,
   formatMoney,
   labelOf,
+  nextQuoteNumberOf,
   DEFAULT_INVOICE_SETTINGS,
   formatInvoiceNumber,
   INDIAN_STATES,
@@ -60,10 +63,10 @@ const PAYMENT_TERM_OPTIONS = [
 const termLabelForDays = (days: number) =>
   PAYMENT_TERM_OPTIONS.find((t) => t.days === days)?.label ?? `Net ${days}`;
 
-const emptyItem = (taxRate: number): ItemRow => ({
+const emptyItem = (taxRate: number, sac = ""): ItemRow => ({
   name: "",
   description: "",
-  sac: "",
+  sac,
   quantity: "1",
   rate: "",
   taxRate: String(taxRate),
@@ -74,19 +77,27 @@ const nextNumberOf = (t: InvoiceTemplate) =>
   formatInvoiceNumber(t.numberPrefix, t.nextNumber, t.numberPadding);
 
 /** Create (no `invoice`) or edit an invoice. */
-export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
+export function InvoiceForm({ invoice, docType }: { invoice?: Invoice; docType?: "quote" | "invoice" }) {
   const router = useRouter();
   const isEdit = !!invoice;
+  const quote = invoice ? invoice.docType === "quote" : docType === "quote";
+  const docWord = quote ? "Quote" : "Invoice";
+  const notesFor = (t: Pick<InvoiceSettings, "defaultNotes" | "defaultQuoteNotes">) =>
+    quote ? (t.defaultQuoteNotes ?? "") : t.defaultNotes;
+  const numberFor = (t: InvoiceTemplate) => (quote ? nextQuoteNumberOf(t) : nextNumberOf(t));
   const [templates, setTemplates] = useState<InvoiceTemplate[]>([]);
   const [templateId, setTemplateId] = useState(invoice?.templateId ?? "");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<"" | "draft" | "unpaid" | "sent">("");
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [services, setServices] = useState<string[]>([]);
+  const [clientDialog, setClientDialog] = useState<"" | "add" | "edit">("");
+  const [clientRecord, setClientRecord] = useState<ClientRecord | null>(null);
 
   const [invoiceNumber, setInvoiceNumber] = useState(invoice?.invoiceNumber ?? "");
   const [invoiceDate, setInvoiceDate] = useState(toDateInput(invoice?.invoiceDate));
-  const [dueDate, setDueDate] = useState(invoice ? toDateInput(invoice.dueDate) : "");
+  const [dueDate, setDueDate] = useState(invoice?.dueDate ? toDateInput(invoice.dueDate) : "");
+  const [validUntil, setValidUntil] = useState(invoice?.validUntil ? toDateInput(invoice.validUntil) : "");
   const [paymentTerms, setPaymentTerms] = useState(invoice?.paymentTerms ?? "");
   const [reference, setReference] = useState(invoice?.reference ?? "");
   const [clientId, setClientId] = useState(invoice?.clientId ?? "");
@@ -94,6 +105,11 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
   const [customerEmail, setCustomerEmail] = useState(invoice?.customerEmail ?? "");
   const [customerPhone, setCustomerPhone] = useState(invoice?.customerPhone ?? "");
   const [billingAddress, setBillingAddress] = useState(invoice?.billingAddress ?? "");
+  const [shipSame, setShipSame] = useState(
+    !invoice?.shippingAddress || invoice.shippingAddress === invoice.billingAddress,
+  );
+  const [showShipTo, setShowShipTo] = useState(invoice ? !!invoice.shippingAddress : true);
+  const [shippingAddress, setShippingAddress] = useState(invoice?.shippingAddress ?? "");
   const [customerGstin, setCustomerGstin] = useState(invoice?.customerGstin ?? "");
   const [placeOfSupply, setPlaceOfSupply] = useState(invoice?.placeOfSupply ?? "");
   const [currency, setCurrency] = useState(invoice?.currency || "INR");
@@ -116,6 +132,8 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
   const [discountType, setDiscountType] = useState(invoice?.discountType ?? "percent");
   const [discountValue, setDiscountValue] = useState(String(invoice?.discountValue ?? 0));
   const [adjustment, setAdjustment] = useState(String(invoice?.adjustment ?? 0));
+  const [discountLabel, setDiscountLabel] = useState(invoice?.discountLabel ?? "");
+  const [adjustmentLabel, setAdjustmentLabel] = useState(invoice?.adjustmentLabel ?? "");
   const [notes, setNotes] = useState(invoice?.notes ?? "");
   const [terms, setTerms] = useState(invoice?.terms ?? "");
 
@@ -148,12 +166,13 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
         // New invoices start from the template's defaults.
         if (!invoice) {
           const today = toDateInput();
-          setInvoiceNumber(nextNumberOf(selected));
+          setInvoiceNumber(numberFor(selected));
+          if (quote) setValidUntil(addDays(today, 30));
           setPaymentTerms(termLabelForDays(selected.paymentTermsDays));
           setDueDate(addDays(today, selected.paymentTermsDays));
           setPlaceOfSupply(selected.state);
-          setItems([emptyItem(selected.defaultTaxRate)]);
-          setNotes(selected.defaultNotes);
+          setItems([emptyItem(selected.defaultTaxRate, selected.defaultSac ?? "")]);
+          setNotes(notesFor(selected));
           setTerms(selected.defaultTerms);
         }
       } catch (error) {
@@ -173,8 +192,8 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
   const selectTemplate = (id: string) => {
     const next = templates.find((t) => t.id === id);
     if (!next) return;
-    setInvoiceNumber(nextNumberOf(next));
-    if (notes === settings.defaultNotes) setNotes(next.defaultNotes);
+    setInvoiceNumber(numberFor(next));
+    if (notes === notesFor(settings)) setNotes(notesFor(next));
     if (terms === settings.defaultTerms) setTerms(next.defaultTerms);
     if (!isExport && placeOfSupply === settings.state) setPlaceOfSupply(next.state);
     if (paymentTerms === termLabelForDays(settings.paymentTermsDays)) {
@@ -183,7 +202,11 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
     }
     setItems((prev) =>
       prev.map((item) =>
-        item.taxRate === String(settings.defaultTaxRate) ? { ...item, taxRate: String(next.defaultTaxRate) } : item,
+        ({
+          ...item,
+          taxRate: item.taxRate === String(settings.defaultTaxRate) ? String(next.defaultTaxRate) : item.taxRate,
+          sac: item.sac === (settings.defaultSac ?? "") ? (next.defaultSac ?? "") : item.sac,
+        }),
       ),
     );
     setTemplateId(id);
@@ -191,23 +214,33 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
 
   const selectClient = async (id: string) => {
     setClientId(id);
-    if (!id) return;
+    if (!id) {
+      setClientRecord(null);
+      return;
+    }
     try {
       const res = await fetch(`/api/clients/${id}`, { cache: "no-store" });
       if (!res.ok) throw new Error();
-      const client = await res.json();
-      const name =
-        client.organizationName ||
-        `${client.firstName ?? ""} ${client.lastName ?? ""}`.trim() ||
-        client.email;
-      setCustomerName(name);
-      setCustomerEmail(client.contactEmail || client.email || "");
-      setCustomerPhone(client.phoneNumber || "");
-      setBillingAddress(client.address || "");
-      setCustomerGstin(client.gstNumber || "");
+      applyClient(await res.json());
     } catch {
       toast.error("Could not load the client's details");
     }
+  };
+
+  const applyClient = (client: ClientRecord & { contactEmail?: string | null }) => {
+    setClientRecord(client);
+    setCustomerName(clientDisplayName(client));
+    setCustomerEmail(client.contactEmail || client.email || "");
+    setCustomerPhone(client.phoneNumber || "");
+    setBillingAddress(client.address || "");
+    setCustomerGstin(client.gstNumber || "");
+  };
+
+  const onClientSaved = (client: ClientRecord) => {
+    const option = { id: client.id, name: clientDisplayName(client), email: client.email };
+    setClients((prev) => [option, ...prev.filter((c) => c.id !== client.id)]);
+    setClientId(client.id);
+    applyClient(client);
   };
 
   const onTermsChange = (label: string) => {
@@ -251,9 +284,11 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
     adjustment: Number(adjustment) || 0,
     placeOfSupply,
     firmState: settings.state,
-    zeroRated: placeOfSupply === EXPORT_PLACE && exportType === "lut",
+    zeroRated: !!settings.noGst || (placeOfSupply === EXPORT_PLACE && exportType === "lut"),
   });
   const isExport = placeOfSupply === EXPORT_PLACE;
+  // Same as billing still prints a Ship To block when "Show Ship To" is ticked.
+  const effectiveShipTo = shipSame ? (showShipTo ? billingAddress : "") : shippingAddress;
   const money = (value: number) => formatMoney(value, isExport ? currency : "INR");
 
   const setExport = (next: boolean) => {
@@ -262,6 +297,9 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
     if (next) setCustomerGstin("");
   };
 
+  // A GST invoice must carry an HSN/SAC on each line (drafts may be incomplete).
+  const sacRequired = !quote && !settings.noGst && !!settings.showSacColumn;
+
   const save = async (saveAs: "draft" | "unpaid" | "sent") => {
     if (!customerName.trim()) return toast.error("Customer name is required");
     if (isExport && !customerCountry.trim()) return toast.error("Customer country is required");
@@ -269,6 +307,9 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
       return toast.error(`Enter the INR exchange rate for ${currency}`);
     }
     if (!parsedItems.some((item) => item.name.trim())) return toast.error("Add at least one item");
+    if (saveAs !== "draft" && sacRequired && parsedItems.some((item) => item.name.trim() && !item.sac.trim())) {
+      return toast.error("HSN/SAC is required for every item on a GST invoice");
+    }
     setSaving(saveAs);
     try {
       const res = await fetch(isEdit ? `/api/invoices/${invoice!.id}` : "/api/invoices", {
@@ -276,6 +317,8 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           saveAs,
+          docType: quote ? "quote" : "invoice",
+          validUntil: quote ? validUntil : null,
           templateId: templateId || null,
           invoiceNumber,
           invoiceDate,
@@ -287,6 +330,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
           customerEmail,
           customerPhone,
           billingAddress,
+          shippingAddress: effectiveShipTo,
           customerGstin,
           placeOfSupply,
           currency,
@@ -297,6 +341,8 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
           discountType,
           discountValue: Number(discountValue) || 0,
           adjustment: Number(adjustment) || 0,
+          discountLabel,
+          adjustmentLabel,
           notes,
           terms,
         }),
@@ -311,7 +357,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
           body: JSON.stringify({ action: saveAs === "sent" ? "send" : "save" }),
         });
       }
-      toast.success(isEdit ? "Invoice updated" : "Invoice created");
+      toast.success(`${docWord} ${isEdit ? "updated" : "created"}`);
       router.replace(`/invoices/${data.id}`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Something went wrong");
@@ -345,7 +391,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
     <div className="container mx-auto p-4 md:p-6 max-w-[1500px]">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div>
-          <h1 className="text-2xl font-bold">{isEdit ? `Edit ${invoice!.invoiceNumber}` : "New Invoice"}</h1>
+          <h1 className="text-2xl font-bold">{isEdit ? `Edit ${invoice!.invoiceNumber}` : `New ${docWord}`}</h1>
           {!settings.businessName && (
             <p className="text-sm text-amber-700 mt-1">
               Your firm details aren&apos;t set yet.{" "}
@@ -362,15 +408,49 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
         </Link>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,620px)]">
-        <div className="space-y-6 min-w-0">
+      <div className="grid gap-6 lg:h-[calc(100vh-11rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] xl:grid-cols-[minmax(0,1fr)_minmax(0,620px)]">
+        <div className="space-y-6 min-w-0 lg:h-full lg:overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <ClientDialog
+            open={clientDialog !== ""}
+            onOpenChange={(open) => !open && setClientDialog("")}
+            client={clientDialog === "edit" ? clientRecord : null}
+            onSaved={onClientSaved}
+          />
           <Card>
             <CardHeader>
               <CardTitle>Customer</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-4 md:grid-cols-2">
               <div className="md:col-span-2 space-y-2">
-                <Label>Select client</Label>
+                <div className="flex items-center justify-between gap-3">
+                  <Label>Select client</Label>
+                  <div className="flex items-center gap-2">
+                    {clientId && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={async () => {
+                          if (!clientRecord) {
+                            try {
+                              const res = await fetch(`/api/clients/${clientId}`, { cache: "no-store" });
+                              if (!res.ok) throw new Error();
+                              setClientRecord(await res.json());
+                            } catch {
+                              return toast.error("Could not load the client's details");
+                            }
+                          }
+                          setClientDialog("edit");
+                        }}
+                      >
+                        <Pencil className="mr-1 h-3.5 w-3.5" /> Edit client
+                      </Button>
+                    )}
+                    <Button type="button" variant="outline" size="sm" onClick={() => setClientDialog("add")}>
+                      <Plus className="mr-1 h-3.5 w-3.5" /> Add client
+                    </Button>
+                  </div>
+                </div>
                 <SearchableSelect
                   value={clientId}
                   onChange={selectClient}
@@ -416,9 +496,35 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
               <Field label="Phone">
                 <Input value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} />
               </Field>
+              {clientId ? (
+                <div className="md:col-span-2 space-y-1">
+                  <Label>Billing address</Label>
+                  <p className="whitespace-pre-line text-sm text-muted-foreground">
+                    {billingAddress || "No address saved for this client. Use Edit client to add one."}
+                  </p>
+                </div>
+              ) : (
+                <div className="md:col-span-2 space-y-2">
+                  <Label>Billing address</Label>
+                  <Textarea rows={3} value={billingAddress} onChange={(e) => setBillingAddress(e.target.value)} />
+                </div>
+              )}
               <div className="md:col-span-2 space-y-2">
-                <Label>Billing address</Label>
-                <Textarea rows={3} value={billingAddress} onChange={(e) => setBillingAddress(e.target.value)} />
+                <div className="flex items-center justify-between gap-3">
+                  <Label>Shipping address</Label>
+                  <label className="flex items-center gap-2 text-sm">
+                    <Checkbox checked={shipSame} onCheckedChange={(v) => setShipSame(v === true)} />
+                    Same as billing address
+                  </label>
+                </div>
+                {shipSame ? (
+                  <label className="flex items-center gap-2 text-sm">
+                    <Checkbox checked={showShipTo} onCheckedChange={(v) => setShowShipTo(v === true)} />
+                    Show Ship To on the invoice
+                  </label>
+                ) : (
+                  <Textarea rows={3} value={shippingAddress} onChange={(e) => setShippingAddress(e.target.value)} />
+                )}
               </div>
               {isExport ? (
                 <>
@@ -447,6 +553,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                       />
                     </Field>
                   )}
+                  {!settings.noGst && (
                   <Field label="GST on export">
                     <Select value={exportType} onValueChange={setExportType}>
                       <SelectTrigger className="w-full">
@@ -460,10 +567,14 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                         ))}
                       </SelectContent>
                     </Select>
-                    {exportType === "lut" && !settings.lutNumber && (
-                      <p className="text-xs text-amber-700">Add your LUT number in the template.</p>
-                    )}
+                    {exportType === "lut" &&
+                      (settings.lutNumber ? (
+                        <p className="text-xs text-muted-foreground">LUT No. {settings.lutNumber}</p>
+                      ) : (
+                        <p className="text-xs text-amber-700">Add your LUT number in the template's Firm details.</p>
+                      ))}
                   </Field>
+                  )}
                 </>
               ) : (
               <>
@@ -504,6 +615,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                     ))}
                   </SelectContent>
                 </Select>
+                {!settings.noGst && (
                 <p className="text-xs text-muted-foreground">
                   {!settings.state
                     ? "Set the company's state in its template to split GST correctly."
@@ -511,6 +623,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                       ? "Different state from your firm: IGST applies."
                       : "Same state as your firm: CGST + SGST apply."}
                 </p>
+                )}
               </Field>
               </>
               )}
@@ -536,15 +649,21 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="Invoice number">
+              <Field label={`${docWord} number`}>
                 <Input value={invoiceNumber} onChange={(e) => setInvoiceNumber(e.target.value)} />
               </Field>
               <Field label="Reference / Order no.">
                 <Input value={reference} onChange={(e) => setReference(e.target.value)} />
               </Field>
-              <Field label="Invoice date">
+              <Field label={`${docWord} date`}>
                 <Input type="date" value={invoiceDate} onChange={(e) => onInvoiceDateChange(e.target.value)} />
               </Field>
+              {quote ? (
+                <Field label="Valid until">
+                  <Input type="date" value={validUntil} min={invoiceDate} onChange={(e) => setValidUntil(e.target.value)} />
+                </Field>
+              ) : (
+              <>
               <Field label="Payment terms">
                 <Select value={paymentTerms} onValueChange={onTermsChange}>
                   <SelectTrigger className="w-full">
@@ -565,6 +684,8 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
               <Field label="Due date">
                 <Input type="date" value={dueDate} min={invoiceDate} onChange={(e) => setDueDate(e.target.value)} />
               </Field>
+              </>
+              )}
             </CardContent>
           </Card>
 
@@ -593,7 +714,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                         />
                         {settings.showSacColumn && (
                           <Input
-                            placeholder="HSN/SAC"
+                            placeholder={sacRequired ? "HSN/SAC *" : "HSN/SAC"}
                             value={item.sac}
                             onChange={(e) => updateItem(index, "sac", e.target.value)}
                           />
@@ -630,7 +751,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                         ))}
                       </div>
                     )}
-                    <div className="grid grid-cols-2 gap-3 pl-7 pr-10 sm:grid-cols-4">
+                    <div className={`grid grid-cols-2 gap-3 pl-7 pr-10 ${settings.noGst ? "sm:grid-cols-3" : "sm:grid-cols-4"}`}>
                       <Field label={labelOf(settings, "quantity")}>
                         <Input
                           type="number"
@@ -649,6 +770,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                           onChange={(e) => updateItem(index, "rate", e.target.value)}
                         />
                       </Field>
+                      {!settings.noGst && (
                       <Field label="GST">
                         <Select value={item.taxRate} onValueChange={(v) => updateItem(index, "taxRate", v)}>
                           <SelectTrigger className="w-full">
@@ -670,6 +792,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                             : `CGST ${(Number(item.taxRate) || 0) / 2}% + SGST ${(Number(item.taxRate) || 0) / 2}%`}
                         </p>
                       </Field>
+                      )}
                       <Field label="Amount">
                         <p className="h-9 flex items-center font-medium">{money(amount)}</p>
                       </Field>
@@ -680,7 +803,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setItems((prev) => [...prev, emptyItem(settings.defaultTaxRate)])}
+                onClick={() => setItems((prev) => [...prev, emptyItem(settings.defaultTaxRate, settings.defaultSac ?? "")])}
               >
                 <Plus className="h-4 w-4 mr-2" /> Add item
               </Button>
@@ -688,7 +811,13 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
               <div className="ml-auto max-w-sm space-y-3 border-t pt-4">
                 <Row label="Sub Total" value={money(totals.subTotal)} />
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm">Discount</span>
+                  <Input
+                    className="h-8 max-w-[11rem] text-sm"
+                    value={discountLabel}
+                    onChange={(e) => setDiscountLabel(e.target.value)}
+                    placeholder={labelOf(settings, "discount")}
+                    aria-label="Discount heading"
+                  />
                   <div className="flex items-center gap-2">
                     <Input
                       type="number"
@@ -709,7 +838,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                     </Select>
                   </div>
                 </div>
-                {!totals.isInterState && settings.taxDisplay === "single" ? (
+                {settings.noGst ? null : !totals.isInterState && settings.taxDisplay === "single" ? (
                   <Row label="GST" value={money(totals.taxTotal)} />
                 ) : totals.isInterState ? (
                   <Row label="IGST" value={money(totals.igst)} />
@@ -720,7 +849,13 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                   </>
                 )}
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm">Adjustment / Round off</span>
+                  <Input
+                    className="h-8 max-w-[11rem] text-sm"
+                    value={adjustmentLabel}
+                    onChange={(e) => setAdjustmentLabel(e.target.value)}
+                    placeholder="Adjustment / Round off"
+                    aria-label="Adjustment heading"
+                  />
                   <Input
                     type="number"
                     step="any"
@@ -729,6 +864,10 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                     onChange={(e) => setAdjustment(e.target.value)}
                   />
                 </div>
+                <p className="-mt-1 text-xs text-muted-foreground">
+                  Rename these two lines, e.g. "Government Fee" or "Other Expense". Use a minus for a deduction. The
+                  adjustment is added after tax.
+                </p>
                 <div className="flex justify-between border-t pt-3 text-lg font-bold">
                   <span>Total</span>
                   <span>{money(totals.total)}</span>
@@ -759,7 +898,7 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
               {saving === "draft" && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               {isEdit ? (isDraft ? "Save Draft" : "Save Changes") : "Save as Draft"}
             </Button>
-            {isDraft && (
+            {isDraft && !quote && (
               <Button variant="outline" onClick={() => save("unpaid")} disabled={!!saving}>
                 {saving === "unpaid" && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                 Save
@@ -774,8 +913,8 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
           </div>
         </div>
 
-        <div className="min-w-0">
-          <div className="xl:sticky xl:top-24 space-y-2">
+        <div className="min-w-0 lg:h-full lg:overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="space-y-2">
             <p className="text-sm font-medium text-muted-foreground">Live preview</p>
             <ScaledPreview>
               <InvoiceDocument
@@ -783,13 +922,16 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                 invoice={{
                   invoiceNumber,
                   invoiceDate,
-                  dueDate,
+                  dueDate: quote ? null : dueDate,
+                  docType: quote ? "quote" : "invoice",
+                  validUntil: quote ? validUntil || null : null,
                   paymentTerms,
                   reference,
                   customerName,
                   customerEmail,
                   customerPhone,
                   billingAddress,
+                  shippingAddress: effectiveShipTo || null,
                   customerGstin,
                   placeOfSupply,
                   currency: isExport ? currency : "INR",
@@ -800,6 +942,8 @@ export function InvoiceForm({ invoice }: { invoice?: Invoice }) {
                   discountType,
                   discountValue: Number(discountValue) || 0,
                   adjustment: Number(adjustment) || 0,
+                  discountLabel,
+                  adjustmentLabel,
                   amountPaid: invoice?.amountPaid ?? 0,
                   notes,
                   terms,

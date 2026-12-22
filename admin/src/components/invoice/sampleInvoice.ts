@@ -11,6 +11,7 @@ export function sampleInvoice(settings: InvoiceSettings): InvoiceDocumentData {
     paymentTerms: settings.paymentTermsDays ? `Net ${settings.paymentTermsDays}` : "Due on Receipt",
     customerName: "Sample Client Pvt Ltd",
     billingAddress: "12, MG Road\nKochi, Kerala 682016",
+    shippingAddress: "Warehouse 4, Industrial Area\nKakkanad, Kochi, Kerala 682030",
     customerGstin: "32ABCDE1234F1Z5",
     customerEmail: "accounts@sampleclient.in",
     placeOfSupply: settings.state || "Kerala",

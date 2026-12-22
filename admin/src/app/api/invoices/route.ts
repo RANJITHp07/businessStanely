@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { getCurrentAdmin } from "@/lib/auth";
-import { formatInvoiceNumber, pickSettings } from "@/lib/invoice";
+import { formatInvoiceNumber, nextQuoteNumberOf, pickSettings } from "@/lib/invoice";
 import {
   buildInvoiceFields,
   getAllTemplates,
@@ -14,6 +14,9 @@ const LIST_SELECT = {
   invoiceNumber: true,
   invoiceDate: true,
   dueDate: true,
+  docType: true,
+  validUntil: true,
+  quoteNumber: true,
   status: true,
   clientId: true,
   customerName: true,
@@ -60,8 +63,16 @@ export async function POST(req: NextRequest) {
     if (!settings) {
       return NextResponse.json({ error: "Create an invoice template first." }, { status: 400 });
     }
-    const fields = buildInvoiceFields(body, settings.state);
-    const status = body.saveAs === "sent" ? "Sent" : body.saveAs === "unpaid" ? "Unpaid" : "Draft";
+    const quote = body.docType === "quote";
+    const fields = buildInvoiceFields(
+      body,
+      settings.state,
+      0,
+      !!settings.noGst,
+      !quote && body.saveAs !== "draft" && !settings.noGst && !!settings.showSacColumn,
+      quote,
+    );
+    const status = body.saveAs === "sent" ? "Sent" : body.saveAs === "unpaid" && !quote ? "Unpaid" : "Draft";
 
     // A typed-in number is used as is; otherwise take the next one in the
     // series. The counter is bumped atomically so two admins saving at once
@@ -69,7 +80,26 @@ export async function POST(req: NextRequest) {
     const manualNumber =
       typeof body.invoiceNumber === "string" ? body.invoiceNumber.trim() : "";
     let invoiceNumber = manualNumber;
-    if (!invoiceNumber) {
+    if (quote) {
+      // Quotes count in their own series (QT-000001...).
+      const suggested = nextQuoteNumberOf(settings);
+      if (settings.quoteNextNumber == null) {
+        await prisma.invoiceTemplate.update({ where: { id: settings.id }, data: { quoteNextNumber: 1 } });
+      }
+      if (!invoiceNumber || invoiceNumber === suggested) {
+        const bumped = await prisma.invoiceTemplate.update({
+          where: { id: settings.id },
+          data: { quoteNextNumber: { increment: 1 } },
+        });
+        if (!invoiceNumber) {
+          invoiceNumber = formatInvoiceNumber(
+            bumped.quotePrefix || "QT-",
+            (bumped.quoteNextNumber ?? 2) - 1,
+            bumped.numberPadding,
+          );
+        }
+      }
+    } else if (!invoiceNumber) {
       const bumped = await prisma.invoiceTemplate.update({
         where: { id: settings.id },
         data: { nextNumber: { increment: 1 } },

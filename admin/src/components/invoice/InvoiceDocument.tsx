@@ -19,13 +19,16 @@ import {
 export interface InvoiceDocumentData {
   invoiceNumber: string;
   invoiceDate: string;
-  dueDate: string;
+  dueDate?: string | null;
+  docType?: string | null;
+  validUntil?: string | null;
   paymentTerms?: string | null;
   reference?: string | null;
   customerName: string;
   customerEmail?: string | null;
   customerPhone?: string | null;
   billingAddress?: string | null;
+  shippingAddress?: string | null;
   customerGstin?: string | null;
   placeOfSupply: string;
   currency?: string | null;
@@ -36,6 +39,8 @@ export interface InvoiceDocumentData {
   discountType: string;
   discountValue: number;
   adjustment: number;
+  discountLabel?: string | null;
+  adjustmentLabel?: string | null;
   amountPaid?: number;
   notes?: string | null;
   terms?: string | null;
@@ -52,7 +57,11 @@ interface Props {
  * element (see `.invoice-print-area` in globals.css), so "Download PDF" is the
  * browser's Save as PDF.
  */
-export function InvoiceDocument({ settings, invoice }: Props) {
+export function InvoiceDocument({ settings: baseSettings, invoice }: Props) {
+  const quote = invoice.docType === "quote";
+  // A quote prints under the template's quote title ("QUOTATION", "PROPOSAL"...),
+  // and the date heading follows it: "Quotation Date".
+  const settings = quote ? { ...baseSettings, documentTitle: baseSettings.quoteTitle || "QUOTATION" } : baseSettings;
   const totals = calculateInvoiceTotals({
     items: invoice.items,
     discountType: invoice.discountType,
@@ -60,7 +69,7 @@ export function InvoiceDocument({ settings, invoice }: Props) {
     adjustment: invoice.adjustment,
     placeOfSupply: invoice.placeOfSupply,
     firmState: settings.state,
-    zeroRated: invoice.exportType === "lut",
+    zeroRated: !!settings.noGst || invoice.exportType === "lut",
   });
   const isExport = invoice.placeOfSupply === EXPORT_PLACE;
   const currency = invoice.currency || "INR";
@@ -69,8 +78,9 @@ export function InvoiceDocument({ settings, invoice }: Props) {
   const shows = (key: string) => !settings.hiddenColumns?.includes(key);
   // Same state splits the rate in half as CGST + SGST; otherwise it is all IGST.
   const single = settings.taxDisplay === "single";
-  const taxKeys: LabelKey[] = totals.isInterState ? ["igst"] : single ? ["gst"] : ["cgst", "sgst"];
-  const taxColumns = settings.taxDisplay === "hidden" ? [] : taxKeys;
+  const noGst = !!settings.noGst;
+  const taxKeys: LabelKey[] = noGst ? [] : totals.isInterState ? ["igst"] : single ? ["gst"] : ["cgst", "sgst"];
+  const taxColumns = noGst || settings.taxDisplay === "hidden" ? [] : taxKeys;
   const discountRatio = totals.subTotal > 0 ? totals.discountAmount / totals.subTotal : 0;
   const declaration = isExport
     ? EXPORT_DECLARATIONS[invoice.exportType === "igst" ? "igst" : "lut"]
@@ -87,7 +97,7 @@ export function InvoiceDocument({ settings, invoice }: Props) {
     settings.addressLine1,
     settings.addressLine2,
     settings.city,
-    [settings.state, settings.country, settings.pincode].filter(Boolean).join(", "),
+    [[settings.state, settings.country].filter(Boolean).join(", "), settings.pincode].filter(Boolean).join(" - "),
   ].filter(Boolean);
 
   const headerBand = style === "modern";
@@ -98,7 +108,7 @@ export function InvoiceDocument({ settings, invoice }: Props) {
 
   const hasBank =
     settings.showBankDetails &&
-    (settings.bankName || settings.bankAccountNumber || settings.upiId || settings.iban);
+    (settings.bankName || settings.bankAccountNumber || settings.upiId || settings.iban || settings.swiftCode);
 
   return (
     <div
@@ -144,14 +154,14 @@ export function InvoiceDocument({ settings, invoice }: Props) {
             className="text-[22px] font-bold tracking-wide"
             style={headerBand ? undefined : { color: accent }}
           >
-            {settings.documentTitle || "TAX INVOICE"}
+            {settings.documentTitle || (quote ? "QUOTATION" : "TAX INVOICE")}
           </p>
           <p className="font-semibold"># {invoice.invoiceNumber || "-"}</p>
           {invoice.statusLabel && (
             <p className="mt-1 text-[11px] uppercase tracking-wider opacity-80">{invoice.statusLabel}</p>
           )}
-          <p className="mt-3 text-[11px] uppercase opacity-80">{label("balanceDue")}</p>
-          <p className="text-[16px] font-bold">{money(balanceDue)}</p>
+          <p className="mt-3 text-[11px] uppercase opacity-80">{quote ? label("total") : label("balanceDue")}</p>
+          <p className="text-[16px] font-bold">{money(quote ? totals.total : balanceDue)}</p>
         </div>
       </div>
 
@@ -167,17 +177,27 @@ export function InvoiceDocument({ settings, invoice }: Props) {
             {invoice.customerPhone && <p>{invoice.customerPhone}</p>}
             {invoice.customerEmail && <p>{invoice.customerEmail}</p>}
           </div>
+          {invoice.shippingAddress && (
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase text-gray-500">{label("shipTo")}</p>
+              <p className="whitespace-pre-line">{invoice.shippingAddress}</p>
+            </div>
+          )}
           <table className="text-[12px] shrink-0">
             <tbody>
               <MetaRow label={label("invoiceDate")} value={formatDate(invoice.invoiceDate)} />
-              <MetaRow label={label("dueDate")} value={formatDate(invoice.dueDate)} />
+              {quote ? (
+                invoice.validUntil && <MetaRow label="Valid Until" value={formatDate(invoice.validUntil)} />
+              ) : (
+                <MetaRow label={label("dueDate")} value={formatDate(invoice.dueDate)} />
+              )}
               {invoice.reference && <MetaRow label={label("reference")} value={invoice.reference} />}
               <MetaRow label={label("placeOfSupply")} value={invoice.placeOfSupply || "-"} />
               <MetaRow label="Currency" value={currency} />
               {currency !== "INR" && !!invoice.exchangeRate && (
                 <MetaRow label="Exchange Rate" value={`1 ${currency} = ${formatINR(invoice.exchangeRate)}`} />
               )}
-              {isExport && invoice.exportType !== "igst" && settings.lutNumber && (
+              {isExport && !noGst && invoice.exportType !== "igst" && settings.lutNumber && (
                 <MetaRow label="LUT No." value={settings.lutNumber} />
               )}
             </tbody>
@@ -252,7 +272,7 @@ export function InvoiceDocument({ settings, invoice }: Props) {
               </p>
             )}
 
-            {totals.taxBreakup.some((row) => row.tax > 0) && (
+            {!noGst && totals.taxBreakup.some((row) => row.tax > 0) && (
               <table className="mt-4 text-[11px] border border-gray-200 w-full max-w-[95mm]">
                 <thead className="bg-gray-50">
                   <tr>
@@ -283,7 +303,7 @@ export function InvoiceDocument({ settings, invoice }: Props) {
               <TotalRow label={label("subTotal")} value={plain(totals.subTotal)} />
               {totals.discountAmount > 0 && (
                 <TotalRow
-                  label={`${label("discount")}${invoice.discountType === "percent" ? ` (${invoice.discountValue}%)` : ""}`}
+                  label={`${invoice.discountLabel || label("discount")}${invoice.discountType === "percent" ? ` (${invoice.discountValue}%)` : ""}`}
                   value={`(-) ${plain(totals.discountAmount)}`}
                 />
               )}
@@ -293,19 +313,21 @@ export function InvoiceDocument({ settings, invoice }: Props) {
                 return value > 0 && <TotalRow key={key} label={label(key)} value={plain(value)} />;
               })}
               {invoice.adjustment !== 0 && (
-                <TotalRow label={label("adjustment")} value={plain(invoice.adjustment)} />
+                <TotalRow label={invoice.adjustmentLabel || label("adjustment")} value={plain(invoice.adjustment)} />
               )}
               <tr style={{ borderTop: `2px solid ${accent}` }}>
                 <td className="py-2 font-bold">{label("total")}</td>
                 <td className="py-2 text-right font-bold">{money(totals.total)}</td>
               </tr>
-              {amountPaid > 0 && (
+              {!quote && amountPaid > 0 && (
                 <TotalRow label={label("paymentMade")} value={`(-) ${plain(amountPaid)}`} />
               )}
-              <tr style={style === "minimal" ? undefined : { backgroundColor: `${accent}14` }}>
-                <td className="py-2 px-1 font-bold">{label("balanceDue")}</td>
-                <td className="py-2 px-1 text-right font-bold">{money(balanceDue)}</td>
-              </tr>
+              {!quote && (
+                <tr style={style === "minimal" ? undefined : { backgroundColor: `${accent}14` }}>
+                  <td className="py-2 px-1 font-bold">{label("balanceDue")}</td>
+                  <td className="py-2 px-1 text-right font-bold">{money(balanceDue)}</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -328,9 +350,9 @@ export function InvoiceDocument({ settings, invoice }: Props) {
                 {settings.bankAccountNumber && <p>A/c No: {settings.bankAccountNumber}</p>}
                 {settings.bankIfsc && <p>IFSC: {settings.bankIfsc}</p>}
                 {settings.bankBranch && <p>Branch: {settings.bankBranch}</p>}
-                {isExport && settings.swiftCode && <p>SWIFT: {settings.swiftCode}</p>}
-                {isExport && settings.iban && <p>IBAN: {settings.iban}</p>}
-                {isExport && settings.bankAddress && <p>Bank Address: {settings.bankAddress}</p>}
+                {settings.swiftCode && <p>SWIFT: {settings.swiftCode}</p>}
+                {settings.iban && <p>IBAN: {settings.iban}</p>}
+                {settings.bankAddress && <p>Bank Address: {settings.bankAddress}</p>}
                 {!isExport && settings.upiId && <p>UPI: {settings.upiId}</p>}
               </div>
             )}

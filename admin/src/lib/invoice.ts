@@ -71,6 +71,7 @@ export const LABELS = {
   igst: "IGST",
   amount: "Amount",
   billTo: "Bill To",
+  shipTo: "Ship To",
   invoiceDate: "Invoice Date",
   paymentTerms: "Terms",
   dueDate: "Due Date",
@@ -113,8 +114,22 @@ export const REMOVABLE_COLUMNS = [
   { key: "amount", label: "Amount" },
 ] as const;
 
-export const labelOf = (settings: Pick<InvoiceSettings, "labels">, key: LabelKey) =>
-  settings.labels?.[key] || LABELS[key];
+/** "TAX INVOICE" -> "Invoice", "QUOTE" -> "Quote": the document title as a noun. */
+const documentNoun = (title?: string | null) => {
+  const words = (title ?? "").trim().replace(/^tax\s+/i, "").toLowerCase().split(/\s+/).filter(Boolean);
+  return words.map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+};
+
+export const labelOf = (settings: Pick<InvoiceSettings, "labels"> & { documentTitle?: string | null }, key: LabelKey) => {
+  const custom = settings.labels?.[key];
+  if (custom) return custom;
+  // The date heading follows the document title: Quote -> "Quote Date".
+  if (key === "invoiceDate") {
+    const noun = documentNoun(settings.documentTitle);
+    if (noun) return `${noun} Date`;
+  }
+  return LABELS[key];
+};
 
 export const TAX_RATES = [0, 5, 12, 18, 28] as const;
 
@@ -181,9 +196,15 @@ export interface InvoiceSettings {
   numberPrefix: string;
   nextNumber: number;
   numberPadding: number;
+  quotePrefix?: string | null;
+  quoteNextNumber?: number | null;
+  quoteTitle?: string | null;
   defaultTaxRate: number;
+  defaultSac?: string | null;
+  noGst?: boolean | null;
   paymentTermsDays: number;
   defaultNotes: string;
+  defaultQuoteNotes?: string | null;
   defaultTerms: string;
   bankName: string;
   bankAccountName: string;
@@ -227,7 +248,11 @@ export interface Invoice {
   snapshot?: InvoiceSettings | null;
   invoiceNumber: string;
   invoiceDate: string;
-  dueDate: string;
+  dueDate?: string | null;
+  docType?: string | null;
+  validUntil?: string | null;
+  quoteNumber?: string | null;
+  convertedAt?: string | null;
   paymentTerms?: string | null;
   reference?: string | null;
   status: string;
@@ -236,6 +261,7 @@ export interface Invoice {
   customerEmail?: string | null;
   customerPhone?: string | null;
   billingAddress?: string | null;
+  shippingAddress?: string | null;
   customerGstin?: string | null;
   placeOfSupply: string;
   currency?: string | null;
@@ -246,6 +272,8 @@ export interface Invoice {
   discountType: string;
   discountValue: number;
   adjustment: number;
+  discountLabel?: string | null;
+  adjustmentLabel?: string | null;
   subTotal: number;
   discountAmount: number;
   taxableAmount: number;
@@ -368,11 +396,14 @@ export function calculateInvoiceTotals(input: {
 /** What the invoice list and badges show: Draft/Void/Paid as stored, else
  * Overdue once the due date has passed, else Partially Paid or Sent. */
 export function getDisplayStatus(
-  invoice: Pick<Invoice, "status" | "dueDate" | "amountPaid" | "balanceDue">,
+  invoice: Pick<Invoice, "status" | "dueDate" | "amountPaid" | "balanceDue"> & { docType?: string | null },
   now: Date = new Date(),
 ): InvoiceStatus {
   if (invoice.status === "Draft" || invoice.status === "Void") return invoice.status;
+  // Quotes carry no payments or due date; they are only Draft, Sent or Void.
+  if (invoice.docType === "quote") return "Sent";
   if (invoice.balanceDue <= 0) return "Paid";
+  if (!invoice.dueDate) return invoice.status === "Unpaid" ? "Unpaid" : "Sent";
   const due = new Date(invoice.dueDate);
   due.setHours(23, 59, 59, 999);
   if (due < now) return "Overdue";
@@ -516,9 +547,14 @@ export const DEFAULT_INVOICE_SETTINGS: InvoiceSettings = {
   numberPrefix: "INV-",
   nextNumber: 1,
   numberPadding: 6,
+  quotePrefix: "QT-",
+  quoteNextNumber: 1,
+  quoteTitle: "QUOTATION",
   defaultTaxRate: 18,
+  defaultSac: "",
   paymentTermsDays: 15,
   defaultNotes: "Thank you for your business.",
+  defaultQuoteNotes: "",
   defaultTerms: "",
   bankName: "",
   bankAccountName: "",
@@ -555,3 +591,10 @@ export function pickSettings(source: object): InvoiceSettings {
     Object.entries(DEFAULT_INVOICE_SETTINGS).map(([key, fallback]) => [key, values[key] ?? fallback]),
   ) as unknown as InvoiceSettings;
 }
+
+export const isQuote = (doc?: { docType?: string | null } | null) => doc?.docType === "quote";
+
+/** Number a template would give its next quote. */
+export const nextQuoteNumberOf = (
+  t: Pick<InvoiceSettings, "quotePrefix" | "quoteNextNumber" | "numberPadding">,
+) => formatInvoiceNumber(t.quotePrefix || "QT-", t.quoteNextNumber ?? 1, t.numberPadding);

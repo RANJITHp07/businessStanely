@@ -43,12 +43,12 @@ export async function assertPrefixFree(prefix: unknown, ownId?: string) {
 
 const STRING_FIELDS = [
   "businessName", "addressLine1", "addressLine2", "city", "state", "pincode",
-  "country", "gstin", "pan", "email", "phone", "website", "numberPrefix",
-  "defaultNotes", "defaultTerms", "bankName", "bankAccountName", "bankAccountType",
+  "country", "gstin", "pan", "email", "phone", "website", "numberPrefix", "quotePrefix", "quoteTitle",
+  "defaultNotes", "defaultQuoteNotes", "defaultTerms", "defaultSac", "bankName", "bankAccountName", "bankAccountType",
   "bankAccountNumber", "bankIfsc", "bankBranch", "upiId", "lutNumber", "swiftCode", "iban", "bankAddress", "templateStyle",
   "accentColor", "documentTitle", "signatoryLabel", "footerText",
 ] as const;
-const BOOLEAN_FIELDS = ["showLogo", "showSacColumn", "showBankDetails", "showSignature"] as const;
+const BOOLEAN_FIELDS = ["noGst", "showLogo", "showSacColumn", "showBankDetails", "showSignature"] as const;
 
 // Logo and signature are stored inline; keep them small enough for MongoDB
 // documents and quick PDF rendering.
@@ -86,8 +86,17 @@ export function sanitizeSettingsInput(body: Record<string, unknown>) {
     data[field] = n;
   };
   intField("nextNumber", 1, 999_999_999);
+  intField("quoteNextNumber", 1, 999_999_999);
   intField("numberPadding", 0, 10);
   intField("paymentTermsDays", 0, 365);
+  if (
+    typeof data.quotePrefix === "string" &&
+    typeof data.numberPrefix === "string" &&
+    data.quotePrefix &&
+    data.quotePrefix.toLowerCase() === data.numberPrefix.toLowerCase()
+  ) {
+    throw new InvoiceInputError("The quote prefix must differ from the invoice prefix.");
+  }
   if (body.defaultTaxRate !== undefined) {
     const rate = Number(body.defaultTaxRate);
     if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
@@ -151,6 +160,9 @@ export function buildInvoiceFields(
   body: Record<string, unknown>,
   firmState: string,
   amountPaid = 0,
+  noGst = false,
+  requireSac = false,
+  quote = false,
 ) {
   const customerName = optionalString(body.customerName);
   if (!customerName) throw new InvoiceInputError("Customer name is required.");
@@ -163,6 +175,9 @@ export function buildInvoiceFields(
   const rawItems = (Array.isArray(body.items) ? (body.items as InvoiceItemInput[]) : []).filter(
     (item) => item && (String(item.name ?? "").trim() || Number(item.rate) > 0),
   );
+  if (requireSac && rawItems.some((item) => !String(item.sac ?? "").trim())) {
+    throw new InvoiceInputError("HSN/SAC is required for every item on a GST invoice.");
+  }
   const isExport = placeOfSupply === EXPORT_PLACE;
   const exportType = !isExport ? null : body.exportType === "igst" ? "igst" : "lut";
   const currency =
@@ -177,7 +192,7 @@ export function buildInvoiceFields(
   if (isExport && !customerCountry) throw new InvoiceInputError("Customer country is required for export invoices.");
 
   const totals = calculateInvoiceTotals({
-    zeroRated: exportType === "lut",
+    zeroRated: noGst || exportType === "lut",
     items: rawItems,
     discountType: body.discountType === "amount" ? "amount" : "percent",
     discountValue: Number(body.discountValue) || 0,
@@ -199,14 +214,26 @@ export function buildInvoiceFields(
   }
   if (totals.total < 0) throw new InvoiceInputError("Invoice total cannot be negative.");
 
-  const invoiceDate = parseDate(body.invoiceDate, "Invoice date");
-  const dueDate = parseDate(body.dueDate, "Due date");
-  if (dueDate < invoiceDate) throw new InvoiceInputError("Due date cannot be before the invoice date.");
+  const invoiceDate = parseDate(body.invoiceDate, quote ? "Quote date" : "Invoice date");
+  let dueDate: Date | null = null;
+  let validUntil: Date | null = null;
+  if (quote) {
+    // Quotes have no due date; "valid until" is optional.
+    if (optionalString(body.validUntil)) {
+      validUntil = parseDate(body.validUntil, "Valid until date");
+      if (validUntil < invoiceDate) throw new InvoiceInputError("Valid until cannot be before the quote date.");
+    }
+  } else {
+    dueDate = parseDate(body.dueDate, "Due date");
+    if (dueDate < invoiceDate) throw new InvoiceInputError("Due date cannot be before the invoice date.");
+  }
 
   return {
     invoiceDate,
     dueDate,
-    paymentTerms: optionalString(body.paymentTerms),
+    validUntil,
+    docType: quote ? "quote" : "invoice",
+    paymentTerms: quote ? null : optionalString(body.paymentTerms),
     reference: optionalString(body.reference),
     clientId:
       typeof body.clientId === "string" && /^[0-9a-f]{24}$/i.test(body.clientId)
@@ -216,6 +243,7 @@ export function buildInvoiceFields(
     customerEmail: optionalString(body.customerEmail),
     customerPhone: optionalString(body.customerPhone),
     billingAddress: optionalString(body.billingAddress),
+    shippingAddress: optionalString(body.shippingAddress),
     customerGstin: isExport ? null : (optionalString(body.customerGstin)?.toUpperCase() ?? null),
     placeOfSupply,
     currency,
@@ -226,6 +254,8 @@ export function buildInvoiceFields(
     discountType: body.discountType === "amount" ? "amount" : "percent",
     discountValue: Math.max(0, Number(body.discountValue) || 0),
     adjustment: round2(Number(body.adjustment) || 0),
+    discountLabel: optionalString(body.discountLabel)?.slice(0, 60) ?? null,
+    adjustmentLabel: optionalString(body.adjustmentLabel)?.slice(0, 60) ?? null,
     subTotal: totals.subTotal,
     discountAmount: totals.discountAmount,
     taxableAmount: totals.taxableAmount,

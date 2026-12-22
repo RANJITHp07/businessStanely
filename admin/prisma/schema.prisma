@@ -1140,10 +1140,18 @@ model InvoiceSettings {
   nextNumber    Int    @default(1)
   numberPadding Int    @default(6)
 
+  // Quotes use their own series so unconverted quotes leave no gaps in invoice numbers
+  quotePrefix     String? /// default "QT-"
+  quoteNextNumber Int? /// default 1
+  quoteTitle      String? /// default "QUOTATION"
+
   // Defaults for new invoices
   defaultTaxRate   Float  @default(18)
+  defaultSac       String? /// Default HSN/SAC for new line items
+  noGst            Boolean? /// Invoices carry no GST at all
   paymentTermsDays Int    @default(15)
   defaultNotes     String @default("Thank you for your business.")
+  defaultQuoteNotes String? /// Notes pre-filled on new quotes
   defaultTerms     String @default("")
 
   // Payment details printed on the invoice
@@ -1221,10 +1229,18 @@ model InvoiceTemplate {
   nextNumber    Int    @default(1)
   numberPadding Int    @default(6)
 
+  // Quotes use their own series so unconverted quotes leave no gaps in invoice numbers
+  quotePrefix     String? /// default "QT-"
+  quoteNextNumber Int? /// default 1
+  quoteTitle      String? /// default "QUOTATION"
+
   // Defaults for new invoices
   defaultTaxRate   Float  @default(18)
+  defaultSac       String? /// Default HSN/SAC for new line items
+  noGst            Boolean? /// Invoices carry no GST at all
   paymentTermsDays Int    @default(15)
   defaultNotes     String @default("Thank you for your business.")
+  defaultQuoteNotes String? /// Notes pre-filled on new quotes
   defaultTerms     String @default("")
 
   // Payment details printed on the invoice
@@ -1271,7 +1287,11 @@ model Invoice {
   id            String   @id @default(auto()) @map("_id") @db.ObjectId
   invoiceNumber String   @unique
   invoiceDate   DateTime
-  dueDate       DateTime
+  dueDate       DateTime? /// Null on quotes
+  docType       String? /// "quote" | "invoice"; null = invoice
+  validUntil    DateTime? /// Quotes only
+  quoteNumber   String? /// Kept after a quote is converted to an invoice
+  convertedAt   DateTime?
   paymentTerms  String?
   reference     String? /// Order / reference number
 
@@ -1288,6 +1308,7 @@ model Invoice {
   customerEmail   String?
   customerPhone   String?
   billingAddress  String?
+  shippingAddress String? /// Empty => same as billing
   customerGstin   String?
   placeOfSupply   String /// State name; same as the firm's state => CGST+SGST
 
@@ -1302,6 +1323,8 @@ model Invoice {
   discountType  String @default("percent") /// "percent" | "amount"
   discountValue Float  @default(0)
   adjustment    Float  @default(0) /// Round-off or other +/- adjustment
+  discountLabel   String? /// Per-invoice heading, e.g. "Special Discount"
+  adjustmentLabel String? /// Per-invoice heading, e.g. "Government Fee"
 
   // Stored totals, recomputed on the server on every save
   subTotal       Float @default(0)

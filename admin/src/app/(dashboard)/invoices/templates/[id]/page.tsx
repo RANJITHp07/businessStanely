@@ -18,6 +18,7 @@ import { ScaledPreview } from "@/components/invoice/ScaledPreview";
 import {
   DEFAULT_INVOICE_SETTINGS,
   formatInvoiceNumber,
+  nextQuoteNumberOf,
   INDIAN_STATES,
   LABELS,
   MAX_CUSTOM_COLUMNS,
@@ -43,6 +44,7 @@ export default function InvoiceTemplateEditorPage() {
   const [name, setName] = useState("");
   const [settings, setSettings] = useState<InvoiceSettings>(DEFAULT_INVOICE_SETTINGS);
   const [savedNextNumber, setSavedNextNumber] = useState<number>();
+  const [savedQuoteNext, setSavedQuoteNext] = useState<number>();
   const [loading, setLoading] = useState(true);
   const [sharedColors, setSharedColors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -73,6 +75,7 @@ export default function InvoiceTemplateEditorPage() {
         setName(template.name);
         setSettings(pickSettings(template));
         setSavedNextNumber(template.nextNumber);
+        setSavedQuoteNext(template.quoteNextNumber ?? 1);
         setLoading(false);
       })
       .catch(() => {
@@ -116,6 +119,8 @@ export default function InvoiceTemplateEditorPage() {
           ...settings,
           name,
           nextNumber: settings.nextNumber === savedNextNumber ? undefined : settings.nextNumber,
+          quoteNextNumber:
+            (settings.quoteNextNumber ?? 1) === savedQuoteNext ? undefined : settings.quoteNextNumber,
         }),
       });
       const data = await res.json();
@@ -158,8 +163,8 @@ export default function InvoiceTemplateEditorPage() {
         </Button>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,620px)]">
-        <Card className="min-w-0">
+      <div className="grid gap-6 lg:h-[calc(100vh-11rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] xl:grid-cols-[minmax(0,1fr)_minmax(0,620px)]">
+        <Card className="min-w-0 lg:h-full lg:overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <CardContent className="pt-6">
             <div className="space-y-2 mb-6">
               <Label>Template name</Label>
@@ -204,6 +209,7 @@ export default function InvoiceTemplateEditorPage() {
                 <TextField label="PIN code" value={settings.pincode} onChange={(v) => set("pincode", v)} />
                 <TextField label="GSTIN" value={settings.gstin} onChange={(v) => set("gstin", v.toUpperCase())} />
                 <TextField label="PAN" value={settings.pan} onChange={(v) => set("pan", v.toUpperCase())} />
+                <TextField label="LUT number (ARN)" value={settings.lutNumber} onChange={(v) => set("lutNumber", v.toUpperCase())} />
                 <TextField label="Phone" value={settings.phone} onChange={(v) => set("phone", v)} />
                 <TextField label="Email" value={settings.email} onChange={(v) => set("email", v)} />
                 <TextField label="Website" value={settings.website} onChange={(v) => set("website", v)} />
@@ -281,9 +287,14 @@ export default function InvoiceTemplateEditorPage() {
                 </div>
                 <div className="grid gap-4 md:grid-cols-2">
                   <TextField
-                    label="Document title"
+                    label="Invoice title"
                     value={settings.documentTitle}
                     onChange={(v) => set("documentTitle", v)}
+                  />
+                  <TextField
+                    label="Quote title (e.g. QUOTATION, PROPOSAL)"
+                    value={settings.quoteTitle ?? ""}
+                    onChange={(v) => set("quoteTitle", v)}
                   />
                   <TextField
                     label="Signatory label"
@@ -342,6 +353,30 @@ export default function InvoiceTemplateEditorPage() {
                     {formatInvoiceNumber(settings.numberPrefix, settings.nextNumber, settings.numberPadding)}
                   </p>
                 </div>
+                <p className="text-sm font-medium md:col-span-2 mt-2">Quotes have their own series</p>
+                <TextField
+                  label="Quote prefix"
+                  value={settings.quotePrefix ?? ""}
+                  onChange={(v) => set("quotePrefix", v)}
+                />
+                <NumberField
+                  label="Next quote number"
+                  value={settings.quoteNextNumber ?? 1}
+                  min={1}
+                  onChange={(v) => set("quoteNextNumber", v)}
+                />
+                <div className="space-y-2">
+                  <Label>Next quote will be</Label>
+                  <p className="h-9 flex items-center font-semibold">{nextQuoteNumberOf(settings)}</p>
+                </div>
+                <div className="md:col-span-2">
+                  <CheckField
+                    label="No GST (no tax on invoices from this template)"
+                    checked={!!settings.noGst}
+                    onChange={(v) => set("noGst", v)}
+                  />
+                </div>
+                {!settings.noGst && (
                 <div className="space-y-2">
                   <Label>Default GST rate</Label>
                   <Select
@@ -360,6 +395,13 @@ export default function InvoiceTemplateEditorPage() {
                     </SelectContent>
                   </Select>
                 </div>
+                )}
+                <TextField
+                  label="Default HSN/SAC"
+                  value={settings.defaultSac ?? ""}
+                  onChange={(v) => set("defaultSac", v)}
+                />
+                {!settings.noGst && (
                 <div className="space-y-2">
                   <Label>GST type</Label>
                   <Select value={settings.taxDisplay ?? "split"} onValueChange={(v) => set("taxDisplay", v)}>
@@ -374,13 +416,8 @@ export default function InvoiceTemplateEditorPage() {
                       ))}
                     </SelectContent>
                   </Select>
-                  <p className="text-xs text-muted-foreground">
-                    {settings.taxDisplay === "single"
-                      ? `Same state: GST ${settings.defaultTaxRate}%.`
-                      : `Same state: CGST ${settings.defaultTaxRate / 2}% + SGST ${settings.defaultTaxRate / 2}%.`}{" "}
-                    Other state or country: IGST {settings.defaultTaxRate}%.
-                  </p>
                 </div>
+                )}
                 <NumberField
                   label="Default payment terms (days)"
                   value={settings.paymentTermsDays}
@@ -391,6 +428,14 @@ export default function InvoiceTemplateEditorPage() {
                 <div className="space-y-2 md:col-span-2">
                   <Label>Default customer notes</Label>
                   <Textarea rows={3} value={settings.defaultNotes} onChange={(e) => set("defaultNotes", e.target.value)} />
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label>Default quote notes</Label>
+                  <Textarea
+                    rows={3}
+                    value={settings.defaultQuoteNotes ?? ""}
+                    onChange={(e) => set("defaultQuoteNotes", e.target.value)}
+                  />
                 </div>
                 <div className="space-y-2 md:col-span-2">
                   <Label>Default terms &amp; conditions</Label>
@@ -425,7 +470,6 @@ export default function InvoiceTemplateEditorPage() {
                 <TextField label="SWIFT / BIC code" value={settings.swiftCode} onChange={(v) => set("swiftCode", v.toUpperCase())} />
                 <TextField label="IBAN" value={settings.iban} onChange={(v) => set("iban", v.toUpperCase())} />
                 <TextField label="Bank address" value={settings.bankAddress} onChange={(v) => set("bankAddress", v)} />
-                <TextField label="LUT number (ARN)" value={settings.lutNumber} onChange={(v) => set("lutNumber", v.toUpperCase())} />
               </TabsContent>
 
               <TabsContent value="table" className="mt-6 space-y-6">
@@ -508,8 +552,8 @@ export default function InvoiceTemplateEditorPage() {
           </CardContent>
         </Card>
 
-        <div className="min-w-0">
-          <div className="xl:sticky xl:top-24 space-y-2">
+        <div className="min-w-0 lg:h-full lg:overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="space-y-2">
             <p className="text-sm font-medium text-muted-foreground">Preview with sample data</p>
             <ScaledPreview>
               <InvoiceDocument settings={settings} invoice={sampleInvoice(settings)} />

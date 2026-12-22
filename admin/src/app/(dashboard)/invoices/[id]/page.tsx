@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Download,
   Edit,
+  FileCheck2,
   IndianRupee,
   Loader2,
   Mail,
@@ -39,9 +40,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { downloadInvoicePdf } from "@/lib/invoicePdf";
 import { InvoiceDocument } from "@/components/invoice/InvoiceDocument";
 import { ScaledPreview } from "@/components/invoice/ScaledPreview";
 import {
+  addDays,
   formatDate,
   formatMoney,
   getDisplayStatus,
@@ -60,25 +63,13 @@ export default function InvoiceDetailPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pdfRef = useRef<HTMLDivElement>(null);
+  const isQuote = invoice?.docType === "quote";
 
   const downloadPdf = async () => {
     if (!pdfRef.current || !invoice) return;
     setBusy(true);
     try {
-      const [{ toPng }, { jsPDF }] = await Promise.all([import("html-to-image"), import("jspdf")]);
-      const node = pdfRef.current;
-      const png = await toPng(node, { pixelRatio: 2, backgroundColor: "#ffffff", cacheBust: true });
-      const pdf = new jsPDF({ unit: "mm", format: "a4" });
-      const pageW = pdf.internal.pageSize.getWidth();
-      const pageH = pdf.internal.pageSize.getHeight();
-      const imgH = (node.offsetHeight / node.offsetWidth) * pageW;
-      let offset = 0;
-      do {
-        if (offset > 0) pdf.addPage();
-        pdf.addImage(png, "PNG", 0, -offset, pageW, imgH);
-        offset += pageH;
-      } while (offset < imgH - 1);
-      pdf.save(`${invoice.invoiceNumber}.pdf`);
+      await downloadInvoicePdf(pdfRef.current, `${invoice.invoiceNumber}.pdf`);
     } catch {
       toast.error("Could not generate PDF");
     } finally {
@@ -86,6 +77,8 @@ export default function InvoiceDetailPage() {
     }
   };
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [convertOpen, setConvertOpen] = useState(false);
+  const [convertDue, setConvertDue] = useState("");
   const [confirm, setConfirm] = useState<"" | "void" | "delete">("");
   const [payment, setPayment] = useState({
     amount: "",
@@ -134,16 +127,34 @@ export default function InvoiceDetailPage() {
     const data = await request(
       `/api/invoices/${id}`,
       { method: "PUT", body: JSON.stringify({ action: "send" }) },
-      "Invoice marked as sent",
+      isQuote ? "Quote marked as sent" : "Invoice marked as sent",
     );
     if (data) setInvoice(data);
+  };
+
+  const openConvert = () => {
+    setConvertDue(addDays(toDateInput(), settings?.paymentTermsDays ?? 15));
+    setConvertOpen(true);
+  };
+
+  const convertQuote = async () => {
+    if (!convertDue) return toast.error("Enter a due date");
+    const data = await request(
+      `/api/invoices/${id}`,
+      { method: "PUT", body: JSON.stringify({ action: "convert", dueDate: convertDue }) },
+      "Quote converted to invoice",
+    );
+    if (data) {
+      setInvoice(data);
+      setConvertOpen(false);
+    }
   };
 
   const voidInvoice = async () => {
     const data = await request(
       `/api/invoices/${id}`,
       { method: "PUT", body: JSON.stringify({ action: "void" }) },
-      "Invoice voided",
+      isQuote ? "Quote voided" : "Invoice voided",
     );
     if (data) setInvoice(data);
     setConfirm("");
@@ -204,14 +215,17 @@ export default function InvoiceDetailPage() {
 
   const emailInvoice = () => {
     if (!invoice) return;
-    const subject = `Invoice ${invoice.invoiceNumber} from ${settings?.businessName || "us"}`;
+    const word = isQuote ? (settings?.quoteTitle || "Quotation").toLowerCase() : "invoice";
+    const subject = `${word[0].toUpperCase() + word.slice(1)} ${invoice.invoiceNumber} from ${settings?.businessName || "us"}`;
     const body = [
       `Dear ${invoice.customerName},`,
       "",
-      `Please find invoice ${invoice.invoiceNumber} for ${formatMoney(invoice.total, invoice.currency)}, due on ${formatDate(invoice.dueDate)}.`,
-      `Balance due: ${formatMoney(invoice.balanceDue, invoice.currency)}.`,
+      isQuote
+        ? `Please find ${word} ${invoice.invoiceNumber} for ${formatMoney(invoice.total, invoice.currency)}${invoice.validUntil ? `, valid until ${formatDate(invoice.validUntil)}` : ""}.`
+        : `Please find invoice ${invoice.invoiceNumber} for ${formatMoney(invoice.total, invoice.currency)}, due on ${formatDate(invoice.dueDate)}.`,
+      ...(isQuote ? [] : [`Balance due: ${formatMoney(invoice.balanceDue, invoice.currency)}.`]),
       "",
-      "The invoice PDF is attached.",
+      `The ${word} PDF is attached.`,
       "",
       "Regards,",
       settings?.businessName || "",
@@ -247,7 +261,13 @@ export default function InvoiceDetailPage() {
               </Badge>
             </div>
             <p className="text-sm text-muted-foreground mt-1">
-              {invoice.customerName} · Due {formatDate(invoice.dueDate)}
+              {invoice.customerName}
+              {isQuote
+                ? invoice.validUntil
+                  ? ` · Valid until ${formatDate(invoice.validUntil)}`
+                  : ""
+                : ` · Due ${formatDate(invoice.dueDate)}`}
+              {!isQuote && invoice.quoteNumber ? ` · From quote ${invoice.quoteNumber}` : ""}
             </p>
           </div>
         </div>
@@ -270,12 +290,17 @@ export default function InvoiceDetailPage() {
               <Send className="h-4 w-4 mr-2" /> Mark as Sent
             </Button>
           )}
-          {!isVoid && invoice.status !== "Draft" && invoice.balanceDue > 0 && (
+          {isQuote && !isVoid && (
+            <Button size="sm" className="bg-green-600 hover:bg-green-700" onClick={openConvert} disabled={busy}>
+              <FileCheck2 className="h-4 w-4 mr-2" /> Convert to Invoice
+            </Button>
+          )}
+          {!isQuote && !isVoid && invoice.status !== "Draft" && invoice.balanceDue > 0 && (
             <Button size="sm" className="bg-green-600 hover:bg-green-700" onClick={markPaid} disabled={busy}>
               <CheckCircle2 className="h-4 w-4 mr-2" /> Mark as Paid
             </Button>
           )}
-          {!isVoid && invoice.balanceDue > 0 && (
+          {!isQuote && !isVoid && invoice.balanceDue > 0 && (
             <Button size="sm" onClick={openPayment} disabled={busy}>
               <IndianRupee className="h-4 w-4 mr-2" /> Record Payment
             </Button>
@@ -324,16 +349,22 @@ export default function InvoiceDetailPage() {
               <CardTitle className="text-base">Summary</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
-              <SummaryRow label="Total" value={money(invoice.total)} />
-              <SummaryRow label="Paid" value={money(invoice.amountPaid)} />
-              <SummaryRow label="Balance due" value={money(invoice.balanceDue)} bold />
-              <SummaryRow label="Invoice date" value={formatDate(invoice.invoiceDate)} />
-              <SummaryRow label="Due date" value={formatDate(invoice.dueDate)} />
+              <SummaryRow label="Total" value={money(invoice.total)} bold={isQuote} />
+              {!isQuote && <SummaryRow label="Paid" value={money(invoice.amountPaid)} />}
+              {!isQuote && <SummaryRow label="Balance due" value={money(invoice.balanceDue)} bold />}
+              <SummaryRow label={isQuote ? "Quote date" : "Invoice date"} value={formatDate(invoice.invoiceDate)} />
+              {isQuote ? (
+                invoice.validUntil && <SummaryRow label="Valid until" value={formatDate(invoice.validUntil)} />
+              ) : (
+                <SummaryRow label="Due date" value={formatDate(invoice.dueDate)} />
+              )}
+              {!isQuote && invoice.quoteNumber && <SummaryRow label="Quote number" value={invoice.quoteNumber} />}
               {invoice.sentAt && <SummaryRow label="Sent on" value={formatDate(invoice.sentAt)} />}
               {invoice.voidAt && <SummaryRow label="Voided on" value={formatDate(invoice.voidAt)} />}
             </CardContent>
           </Card>
 
+          {!isQuote && (
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Payments received</CardTitle>
@@ -364,8 +395,39 @@ export default function InvoiceDetailPage() {
               ))}
             </CardContent>
           </Card>
+          )}
         </div>
       </div>
+
+      <Dialog open={convertOpen} onOpenChange={setConvertOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Convert {invoice.invoiceNumber} to an invoice</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label>Due date *</Label>
+            <Input
+              type="date"
+              value={convertDue}
+              min={toDateInput()}
+              onChange={(e) => setConvertDue(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">
+              This quote becomes a tax invoice dated today with the next invoice number. It will no longer appear
+              under Quotes.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConvertOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={convertQuote} disabled={busy}>
+              {busy && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Convert to invoice
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={paymentOpen} onOpenChange={setPaymentOpen}>
         <DialogContent>
@@ -435,7 +497,7 @@ export default function InvoiceDetailPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {confirm === "void" ? "Void this invoice?" : "Delete this draft?"}
+              {confirm === "void" ? (isQuote ? "Void this quote?" : "Void this invoice?") : "Delete this draft?"}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirm === "void"
@@ -449,7 +511,7 @@ export default function InvoiceDetailPage() {
               className="bg-red-600 hover:bg-red-700"
               onClick={confirm === "void" ? voidInvoice : deleteInvoice}
             >
-              {confirm === "void" ? "Void invoice" : "Delete draft"}
+              {confirm === "void" ? (isQuote ? "Void quote" : "Void invoice") : "Delete draft"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

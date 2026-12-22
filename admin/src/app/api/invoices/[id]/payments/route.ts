@@ -24,6 +24,9 @@ export async function POST(req: NextRequest, { params }: Params) {
     if (!invoice) {
       return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
     }
+    if (invoice.docType === "quote") {
+      return NextResponse.json({ error: "Payments can only be recorded on invoices. Convert the quote first." }, { status: 400 });
+    }
     if (invoice.status === "Void") {
       return NextResponse.json({ error: "Cannot record a payment on a void invoice." }, { status: 400 });
     }

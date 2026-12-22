@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentAdmin } from "@/lib/auth";
-import { pickSettings } from "@/lib/invoice";
+import { formatInvoiceNumber, pickSettings } from "@/lib/invoice";
 import {
   buildInvoiceFields,
   getAllTemplates,
@@ -52,7 +52,68 @@ export async function PUT(req: NextRequest, { params }: Params) {
     }
     const body = await req.json();
 
+    const isQuoteDoc = existing.docType === "quote";
+
+    // Quote -> invoice, in place: the record takes the next invoice number
+    // from its template and the due date entered by the user.
+    if (body.action === "convert") {
+      if (!isQuoteDoc) {
+        return NextResponse.json({ error: "Only quotes can be converted." }, { status: 400 });
+      }
+      if (existing.status === "Void") {
+        return NextResponse.json({ error: "A void quote cannot be converted." }, { status: 400 });
+      }
+      const dueDate = new Date(String(body.dueDate ?? ""));
+      if (Number.isNaN(dueDate.getTime())) {
+        return NextResponse.json({ error: "Enter a due date to convert this quote." }, { status: 400 });
+      }
+      const invoiceDate = new Date();
+      invoiceDate.setHours(0, 0, 0, 0);
+      if (dueDate < invoiceDate) {
+        return NextResponse.json({ error: "Due date cannot be in the past." }, { status: 400 });
+      }
+      const quoteSettings = await settingsFor(existing);
+      if (
+        !quoteSettings.noGst &&
+        quoteSettings.showSacColumn &&
+        existing.items.some((item) => !item.sac?.trim())
+      ) {
+        return NextResponse.json(
+          { error: "Add an HSN/SAC to every item (Edit the quote) before converting it to a GST invoice." },
+          { status: 400 },
+        );
+      }
+      const live = (await getAllTemplates()).filter((t) => !t.deletedAt);
+      const template = live.find((t) => t.id === existing.templateId) ?? live[0];
+      if (!template) {
+        return NextResponse.json({ error: "Create an invoice template first." }, { status: 400 });
+      }
+      const bumped = await prisma.invoiceTemplate.update({
+        where: { id: template.id },
+        data: { nextNumber: { increment: 1 } },
+      });
+      const invoice = await prisma.invoice.update({
+        where: { id },
+        data: {
+          docType: "invoice",
+          quoteNumber: existing.invoiceNumber,
+          invoiceNumber: formatInvoiceNumber(bumped.numberPrefix, bumped.nextNumber - 1, bumped.numberPadding),
+          invoiceDate,
+          dueDate,
+          validUntil: null,
+          paymentTerms: typeof body.paymentTerms === "string" && body.paymentTerms.trim() ? body.paymentTerms.trim() : null,
+          status: "Unpaid",
+          sentAt: null,
+          convertedAt: new Date(),
+        },
+      });
+      return NextResponse.json(invoice);
+    }
+
     if (body.action === "save") {
+      if (isQuoteDoc) {
+        return NextResponse.json({ error: "Quotes are not saved as unpaid." }, { status: 400 });
+      }
       if (existing.status !== "Draft") {
         return NextResponse.json({ error: "Only draft invoices can be saved as unpaid." }, { status: 400 });
       }
@@ -93,7 +154,14 @@ export async function PUT(req: NextRequest, { params }: Params) {
     }
 
     const settings = await settingsFor(existing);
-    const fields = buildInvoiceFields(body, settings.state, existing.amountPaid);
+    const fields = buildInvoiceFields(
+      body,
+      settings.state,
+      existing.amountPaid,
+      !!settings.noGst,
+      !isQuoteDoc && body.saveAs !== "draft" && !settings.noGst && !!settings.showSacColumn,
+      isQuoteDoc,
+    );
     if (fields.total < existing.amountPaid) {
       return NextResponse.json(
         { error: "The new total is less than the amount already paid." },
@@ -106,8 +174,9 @@ export async function PUT(req: NextRequest, { params }: Params) {
         : existing.invoiceNumber;
 
     // Editing a paid invoice so it has a balance again reopens it.
-    const status =
-      fields.balanceDue <= 0 && existing.status !== "Draft"
+    const status = isQuoteDoc
+      ? existing.status
+      : fields.balanceDue <= 0 && existing.status !== "Draft"
         ? "Paid"
         : existing.status === "Paid"
           ? existing.sentAt

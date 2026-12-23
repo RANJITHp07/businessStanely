@@ -187,8 +187,17 @@ export default function InvoiceTemplateEditorPage() {
                   onClear={() => set("logo", null)}
                 />
                 <TextField label="Business name" value={settings.businessName} onChange={(v) => set("businessName", v)} />
-                <TextField label="Address line 1" value={settings.addressLine1} onChange={(v) => set("addressLine1", v)} />
-                <TextField label="Address line 2" value={settings.addressLine2} onChange={(v) => set("addressLine2", v)} />
+                <div className="space-y-2 col-span-2">
+                  <Label>Address</Label>
+                  <Textarea
+                    rows={3}
+                    value={[settings.addressLine1, settings.addressLine2].filter(Boolean).join("\n")}
+                    onChange={(e) => {
+                      set("addressLine1", e.target.value);
+                      set("addressLine2", "");
+                    }}
+                  />
+                </div>
                 <TextField label="District" value={settings.city} onChange={(v) => set("city", v)} />
                 <div className="space-y-2">
                   <Label>State</Label>
@@ -624,11 +633,11 @@ function ImageField({
   return (
     <div className="space-y-2 min-w-0">
       <Label>{label}</Label>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         {value ? (
-          <div className="relative">
+          <div className="relative shrink-0">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={value} alt={label} className="h-14 max-w-[140px] rounded border object-contain bg-white" />
+            <img src={value} alt={label} className="h-14 max-w-[110px] rounded border object-contain bg-white" />
             <button
               type="button"
               onClick={onClear}
@@ -641,8 +650,8 @@ function ImageField({
         ) : (
           <div className="h-14 w-24 rounded border border-dashed" />
         )}
-        <Button type="button" variant="outline" size="sm" asChild>
-          <label className="cursor-pointer">
+        <Button type="button" variant="outline" size="sm" className="shrink-0" asChild>
+          <label className="cursor-pointer whitespace-nowrap">
             <Upload className="h-4 w-4 mr-2" /> Upload
             <input
               type="file"

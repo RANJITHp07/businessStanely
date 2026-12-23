@@ -94,8 +94,7 @@ export function InvoiceDocument({ settings: baseSettings, invoice }: Props) {
   const label = (key: LabelKey) => labelOf(settings, key);
 
   const firmAddress = [
-    settings.addressLine1,
-    settings.addressLine2,
+    ...[settings.addressLine1, settings.addressLine2].join("\n").split("\n").map((l) => l.trim()),
     settings.city,
     [[settings.state, settings.country].filter(Boolean).join(", "), settings.pincode].filter(Boolean).join(" - "),
   ].filter(Boolean);
@@ -296,6 +295,12 @@ export function InvoiceDocument({ settings: baseSettings, invoice }: Props) {
                 </tbody>
               </table>
             )}
+            {invoice.notes && (
+              <div className="mt-4">
+                <p className="text-[11px] font-semibold uppercase text-gray-500">{label("notes")}</p>
+                <p className="whitespace-pre-line">{invoice.notes}</p>
+              </div>
+            )}
           </div>
 
           <table className="w-[75mm] text-[12px] shrink-0">
@@ -335,12 +340,6 @@ export function InvoiceDocument({ settings: baseSettings, invoice }: Props) {
         {/* Notes, bank details, signature */}
         <div className="flex justify-between gap-6 mt-6">
           <div className="flex-1 min-w-0 space-y-4">
-            {invoice.notes && (
-              <div>
-                <p className="text-[11px] font-semibold uppercase text-gray-500">{label("notes")}</p>
-                <p className="whitespace-pre-line">{invoice.notes}</p>
-              </div>
-            )}
             {hasBank && (
               <div>
                 <p className="text-[11px] font-semibold uppercase text-gray-500">{label("paymentDetails")}</p>

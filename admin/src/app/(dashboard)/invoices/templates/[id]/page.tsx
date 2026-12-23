@@ -163,7 +163,7 @@ export default function InvoiceTemplateEditorPage() {
         </Button>
       </div>
 
-      <div className="grid gap-6 lg:h-[calc(100vh-11rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] xl:grid-cols-[minmax(0,1fr)_minmax(0,620px)]">
+      <div className="grid gap-6 lg:h-[calc(100vh-11rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)] xl:grid-cols-[minmax(0,1fr)_minmax(0,500px)]">
         <Card className="min-w-0 lg:h-full lg:overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <CardContent className="pt-6">
             <div className="space-y-2 mb-6">

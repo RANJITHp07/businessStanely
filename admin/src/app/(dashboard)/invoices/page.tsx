@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { FileText, Loader2, Plus, Search, LayoutTemplate } from "lucide-react";
+import { toast } from "react-toastify";
+import { Copy, FileText, Loader2, Plus, Search, LayoutTemplate, Package, Star } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import {
   formatDate,
   formatINR,
+  formatMoney,
   getDisplayStatus,
   STATUS_STYLES,
   type InvoiceStatus,
@@ -31,6 +34,7 @@ interface InvoiceRow {
   docType?: string | null;
   validUntil?: string | null;
   status: string;
+  isFavourite?: boolean | null;
   customerName: string;
   customerEmail?: string | null;
   total: number;
@@ -63,6 +67,21 @@ export default function InvoicesPage() {
       .catch(() => setDocs([]))
       .finally(() => setLoading(false));
   }, []);
+
+  const toggleFavourite = async (id: string, favourite: boolean) => {
+    const apply = (value: boolean) =>
+      setDocs((prev) => prev.map((d) => (d.id === id ? { ...d, isFavourite: value } : d)));
+    apply(favourite);
+    const res = await fetch(`/api/invoices/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "favourite", favourite }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      apply(!favourite);
+      toast.error("Could not update favourite");
+    }
+  };
 
   const withStatus = (list: InvoiceRow[]) => list.map((d) => ({ ...d, displayStatus: getDisplayStatus(d) }));
   const quotes = useMemo(() => withStatus(allDocs.filter((d) => d.docType === "quote")), [allDocs]);
@@ -99,11 +118,18 @@ export default function InvoicesPage() {
             Prepare quotes, convert accepted ones to invoices, and track payments.
           </p>
         </div>
-        <Link href="/invoices/templates">
-          <Button variant="outline">
-            <LayoutTemplate className="h-4 w-4 mr-2" /> Templates
-          </Button>
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/invoices/products">
+            <Button variant="outline">
+              <Package className="h-4 w-4 mr-2" /> Product Templates
+            </Button>
+          </Link>
+          <Link href="/invoices/templates">
+            <Button variant="outline">
+              <LayoutTemplate className="h-4 w-4 mr-2" /> Templates
+            </Button>
+          </Link>
+        </div>
       </div>
 
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
@@ -122,8 +148,8 @@ export default function InvoicesPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2 items-start">
-        <DocPanel kind="quote" rows={quotes} loading={loading} />
-        <DocPanel kind="invoice" rows={invoices} loading={loading} />
+        <DocPanel kind="quote" rows={quotes} loading={loading} onFavourite={toggleFavourite} />
+        <DocPanel kind="invoice" rows={invoices} loading={loading} onFavourite={toggleFavourite} />
       </div>
     </div>
   );
@@ -132,7 +158,17 @@ export default function InvoicesPage() {
 type Row = InvoiceRow & { displayStatus: InvoiceStatus };
 
 /** One half of the landing page: the quotes or the invoices. */
-function DocPanel({ kind, rows, loading }: { kind: "quote" | "invoice"; rows: Row[]; loading: boolean }) {
+function DocPanel({
+  kind,
+  rows,
+  loading,
+  onFavourite,
+}: {
+  kind: "quote" | "invoice";
+  rows: Row[];
+  loading: boolean;
+  onFavourite: (id: string, favourite: boolean) => void;
+}) {
   const router = useRouter();
   const isQuote = kind === "quote";
   const [search, setSearch] = useState("");
@@ -149,6 +185,11 @@ function DocPanel({ kind, rows, loading }: { kind: "quote" | "invoice"; rows: Ro
     );
   });
   const createHref = isQuote ? "/invoices/create?type=quote" : "/invoices/create";
+  const cloneHref = (id: string) => `/invoices/create?${isQuote ? "type=quote&" : ""}clone=${id}`;
+  const favourites = rows.filter((row) => row.isFavourite);
+  const [chooseOpen, setChooseOpen] = useState(false);
+  // Only ask when there is a favourite to start from.
+  const startNew = () => (favourites.length ? setChooseOpen(true) : router.push(createHref));
 
   return (
     <Card>
@@ -157,11 +198,9 @@ function DocPanel({ kind, rows, loading }: { kind: "quote" | "invoice"; rows: Ro
           <h2 className="text-lg font-semibold">
             {isQuote ? "Quotes" : "Invoices"} <span className="text-muted-foreground">({rows.length})</span>
           </h2>
-          <Link href={createHref}>
-            <Button size="sm">
-              <Plus className="h-4 w-4 mr-2" /> {isQuote ? "New Quote" : "New Invoice"}
-            </Button>
-          </Link>
+          <Button size="sm" onClick={startNew} disabled={loading}>
+            <Plus className="h-4 w-4 mr-2" /> {isQuote ? "New Quote" : "New Invoice"}
+          </Button>
         </div>
 
         <div className="flex flex-col gap-3 sm:flex-row">
@@ -210,6 +249,7 @@ function DocPanel({ kind, rows, loading }: { kind: "quote" | "invoice"; rows: Ro
                 <TableHead>Date</TableHead>
                 <TableHead>{isQuote ? "Quote #" : "Invoice #"}</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead className="w-20" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -226,12 +266,64 @@ function DocPanel({ kind, rows, loading }: { kind: "quote" | "invoice"; rows: Ro
                       {row.displayStatus}
                     </Badge>
                   </TableCell>
+                  <TableCell onClick={(e) => e.stopPropagation()}>
+                    <div className="flex justify-end">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        onClick={() => onFavourite(row.id, !row.isFavourite)}
+                        aria-label={row.isFavourite ? "Remove from favourites" : "Add to favourites"}
+                        title={row.isFavourite ? "Remove from favourites" : "Add to favourites"}
+                      >
+                        <Star className={`h-4 w-4 ${row.isFavourite ? "fill-amber-400 text-amber-500" : ""}`} />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        onClick={() => router.push(cloneHref(row.id))}
+                        aria-label="Clone"
+                        title="Clone"
+                      >
+                        <Copy className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         )}
       </CardContent>
+
+      <Dialog open={chooseOpen} onOpenChange={setChooseOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{isQuote ? "New quote" : "New invoice"}</DialogTitle>
+          </DialogHeader>
+          <Button variant="outline" onClick={() => router.push(createHref)}>
+            <Plus className="h-4 w-4 mr-2" /> Blank {isQuote ? "quote" : "invoice"}
+          </Button>
+          <p className="text-sm font-medium">Or start from a favourite</p>
+          <div className="max-h-72 space-y-2 overflow-y-auto">
+            {favourites.map((row) => (
+              <button
+                key={row.id}
+                type="button"
+                className="flex w-full items-center justify-between gap-3 rounded-md border p-3 text-left text-sm hover:bg-muted"
+                onClick={() => router.push(cloneHref(row.id))}
+              >
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">{row.customerName}</span>
+                  <span className="text-xs text-muted-foreground">{row.invoiceNumber}</span>
+                </span>
+                <span className="font-medium">{formatMoney(row.total, row.currency ?? undefined)}</span>
+              </button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

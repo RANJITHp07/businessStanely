@@ -243,6 +243,7 @@ export interface InvoiceTemplate extends InvoiceSettings {
 }
 
 export interface Invoice {
+  isFavourite?: boolean | null;
   id: string;
   templateId?: string | null;
   snapshot?: InvoiceSettings | null;

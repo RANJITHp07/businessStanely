@@ -924,6 +924,7 @@ model Invoice {
   validUntil    DateTime? /// Quotes only
   quoteNumber   String? /// Kept after a quote is converted to an invoice
   convertedAt   DateTime?
+  isFavourite   Boolean? /// Offered as a starting point when creating a new one
   paymentTerms  String?
   reference     String? /// Order / reference number
 
@@ -984,4 +985,22 @@ model Invoice {
   @@index([status])
   @@index([clientId])
   @@index([invoiceDate])
+}
+
+/// A product, or a package of several, that fills quote/invoice items and terms.
+model ProductTemplate {
+  id        String                @id @default(auto()) @map("_id") @db.ObjectId
+  name      String
+  items     ProductTemplateItem[]
+  terms     String? /// One set of terms for the whole template
+  createdAt DateTime              @default(now())
+  updatedAt DateTime              @updatedAt
+}
+
+type ProductTemplateItem {
+  name        String
+  description String?
+  sac         String?
+  rate        Float?
+  taxRate     Float?
 }

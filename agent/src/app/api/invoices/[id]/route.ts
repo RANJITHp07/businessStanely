@@ -56,6 +56,14 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
     const isQuoteDoc = existing.docType === "quote";
 
+    if (body.action === "favourite") {
+      const invoice = await prisma.invoice.update({
+        where: { id },
+        data: { isFavourite: body.favourite === true },
+      });
+      return NextResponse.json(invoice);
+    }
+
     // Quote -> invoice, in place: the record takes the next invoice number
     // from its template and the due date entered by the user.
     if (body.action === "convert") {

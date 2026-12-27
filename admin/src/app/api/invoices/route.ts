@@ -17,6 +17,7 @@ const LIST_SELECT = {
   docType: true,
   validUntil: true,
   quoteNumber: true,
+  isFavourite: true,
   status: true,
   clientId: true,
   customerName: true,

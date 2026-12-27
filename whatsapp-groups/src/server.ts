@@ -706,6 +706,20 @@ function contentFor(input: SendInput): { content: AnyMessageContent; type: strin
   return { content: { document: buffer, mimetype, fileName: input.media.filename, caption }, type: "document" };
 }
 
+async function lidForPhone(current: NonNullable<typeof sock>, phoneJid: string): Promise<string | null> {
+  const phone = phoneJid.split("@")[0]!;
+  for (const [lid, p] of lidToPhone) {
+    if (p === phone && lid.endsWith("@lid")) return `${lid.split("@")[0]!.split(":")[0]}@lid`;
+  }
+  try {
+    const found = (await current.onWhatsApp(phoneJid)) as Array<{ jid: string; exists: boolean; lid?: string }> | undefined;
+    const lid = found?.[0]?.lid;
+    return lid ? `${lid.split("@")[0]!.split(":")[0]}@lid` : null;
+  } catch {
+    return null;
+  }
+}
+
 async function send(input: SendInput) {
   const chatId = toJid(input.chatId ?? "");
   if (!sock || status !== "ready") throw httpError(503, "WhatsApp groups are not connected. Scan the QR on the groups service.");
@@ -725,7 +739,18 @@ async function send(input: SendInput) {
 
   // Audio cannot carry a caption: the text goes as its own message, which comes
   // back through the socket and reaches whatsapp-cloud as a normal echo.
-  const sent = await current.sendMessage(chatId, content, quoted ? { quoted } : {}).catch((error: unknown) => {
+  const sent = await current.sendMessage(chatId, content, quoted ? { quoted } : {}).catch(async (error: unknown) => {
+    // WhatsApp refuses the session fetch for some phone-number jids ("bad-request")
+    // when the contact is addressed by a hidden id. Retry to the contact's @lid.
+    if (chatId.endsWith("@s.whatsapp.net") && error instanceof Error && /bad-request/.test(error.message)) {
+      const lid = await lidForPhone(current, chatId);
+      if (lid) {
+        LOG(`Retrying ${type} to ${chatId} as ${lid}`);
+        return current.sendMessage(lid, content, quoted ? { quoted: { ...quoted, key: { ...quoted.key, remoteJid: lid } } } : {});
+      }
+    }
+    throw error;
+  }).catch((error: unknown) => {
     // Say which send failed: WhatsApp's own error ("bad-request") does not.
     const where = error instanceof Error ? error.stack : String(error);
     LOG(`Send failed: ${type} to ${chatId}${quoted ? " (reply)" : ""}: ${where}`);

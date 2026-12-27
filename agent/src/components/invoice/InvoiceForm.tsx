@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "react-toastify";
@@ -34,6 +34,7 @@ import {
   type InvoiceSettings,
   type InvoiceTemplate,
 } from "@/lib/invoice";
+import { findProducts, productKey, productNames, syncTerms, type ProductTemplate } from "@/lib/productTemplate";
 
 interface ItemRow {
   name: string;
@@ -43,7 +44,12 @@ interface ItemRow {
   rate: string;
   taxRate: string;
   extra: Record<string, string>;
+  /** Product last filled into this row, and the terms it brought. */
+  product?: string;
+  productTerms?: string;
 }
+
+const termBlocks = (rows: ItemRow[]) => [...new Set(rows.map((row) => row.productTerms ?? "").filter(Boolean))];
 
 interface ClientOption {
   id: string;
@@ -76,8 +82,17 @@ const emptyItem = (taxRate: number, sac = ""): ItemRow => ({
 const nextNumberOf = (t: InvoiceTemplate) =>
   formatInvoiceNumber(t.numberPrefix, t.nextNumber, t.numberPadding);
 
-/** Create (no `invoice`) or edit an invoice. */
-export function InvoiceForm({ invoice, docType }: { invoice?: Invoice; docType?: "quote" | "invoice" }) {
+/** Create (no `invoice`) or edit an invoice. A new one can start as a copy of `source`. */
+export function InvoiceForm({
+  invoice,
+  source,
+  docType,
+}: {
+  invoice?: Invoice;
+  source?: Invoice;
+  docType?: "quote" | "invoice";
+}) {
+  const from = invoice ?? source;
   const router = useRouter();
   const isEdit = !!invoice;
   const quote = invoice ? invoice.docType === "quote" : docType === "quote";
@@ -98,28 +113,28 @@ export function InvoiceForm({ invoice, docType }: { invoice?: Invoice; docType?:
   const [invoiceDate, setInvoiceDate] = useState(toDateInput(invoice?.invoiceDate));
   const [dueDate, setDueDate] = useState(invoice?.dueDate ? toDateInput(invoice.dueDate) : "");
   const [validUntil, setValidUntil] = useState(invoice?.validUntil ? toDateInput(invoice.validUntil) : "");
-  const [paymentTerms, setPaymentTerms] = useState(invoice?.paymentTerms ?? "");
+  const [paymentTerms, setPaymentTerms] = useState(from?.paymentTerms ?? "");
   const [reference, setReference] = useState(invoice?.reference ?? "");
-  const [clientId, setClientId] = useState(invoice?.clientId ?? "");
-  const [customerName, setCustomerName] = useState(invoice?.customerName ?? "");
-  const [customerEmail, setCustomerEmail] = useState(invoice?.customerEmail ?? "");
-  const [customerPhone, setCustomerPhone] = useState(invoice?.customerPhone ?? "");
-  const [billingAddress, setBillingAddress] = useState(invoice?.billingAddress ?? "");
+  const [clientId, setClientId] = useState(from?.clientId ?? "");
+  const [customerName, setCustomerName] = useState(from?.customerName ?? "");
+  const [customerEmail, setCustomerEmail] = useState(from?.customerEmail ?? "");
+  const [customerPhone, setCustomerPhone] = useState(from?.customerPhone ?? "");
+  const [billingAddress, setBillingAddress] = useState(from?.billingAddress ?? "");
   const [shipSame, setShipSame] = useState(
-    !invoice?.shippingAddress || invoice.shippingAddress === invoice.billingAddress,
+    !from?.shippingAddress || from.shippingAddress === from.billingAddress,
   );
-  const [showShipTo, setShowShipTo] = useState(invoice ? !!invoice.shippingAddress : true);
-  const [shippingAddress, setShippingAddress] = useState(invoice?.shippingAddress ?? "");
-  const [customerGstin, setCustomerGstin] = useState(invoice?.customerGstin ?? "");
-  const [placeOfSupply, setPlaceOfSupply] = useState(invoice?.placeOfSupply ?? "");
-  const [currency, setCurrency] = useState(invoice?.currency || "INR");
+  const [showShipTo, setShowShipTo] = useState(from ? !!from.shippingAddress : true);
+  const [shippingAddress, setShippingAddress] = useState(from?.shippingAddress ?? "");
+  const [customerGstin, setCustomerGstin] = useState(from?.customerGstin ?? "");
+  const [placeOfSupply, setPlaceOfSupply] = useState(from?.placeOfSupply ?? "");
+  const [currency, setCurrency] = useState(from?.currency || "INR");
   const [exchangeRate, setExchangeRate] = useState(
-    invoice?.currency && invoice.currency !== "INR" ? String(invoice.exchangeRate ?? "") : "",
+    from?.currency && from.currency !== "INR" ? String(from.exchangeRate ?? "") : "",
   );
-  const [exportType, setExportType] = useState(invoice?.exportType || "lut");
-  const [customerCountry, setCustomerCountry] = useState(invoice?.customerCountry ?? "");
+  const [exportType, setExportType] = useState(from?.exportType || "lut");
+  const [customerCountry, setCustomerCountry] = useState(from?.customerCountry ?? "");
   const [items, setItems] = useState<ItemRow[]>(
-    invoice?.items.map((item) => ({
+    from?.items.map((item) => ({
       name: item.name,
       description: item.description ?? "",
       sac: item.sac ?? "",
@@ -129,22 +144,42 @@ export function InvoiceForm({ invoice, docType }: { invoice?: Invoice; docType?:
       extra: item.extra ?? {},
     })) ?? [],
   );
-  const [discountType, setDiscountType] = useState(invoice?.discountType ?? "percent");
-  const [discountValue, setDiscountValue] = useState(String(invoice?.discountValue ?? 0));
-  const [adjustment, setAdjustment] = useState(String(invoice?.adjustment ?? 0));
-  const [discountLabel, setDiscountLabel] = useState(invoice?.discountLabel ?? "");
-  const [adjustmentLabel, setAdjustmentLabel] = useState(invoice?.adjustmentLabel ?? "");
-  const [notes, setNotes] = useState(invoice?.notes ?? "");
-  const [terms, setTerms] = useState(invoice?.terms ?? "");
+  const [discountType, setDiscountType] = useState(from?.discountType ?? "percent");
+  const [discountValue, setDiscountValue] = useState(String(from?.discountValue ?? 0));
+  const [adjustment, setAdjustment] = useState(String(from?.adjustment ?? 0));
+  const [discountLabel, setDiscountLabel] = useState(from?.discountLabel ?? "");
+  const [adjustmentLabel, setAdjustmentLabel] = useState(from?.adjustmentLabel ?? "");
+  const [notes, setNotes] = useState(from?.notes ?? "");
+  const [terms, setTerms] = useState(from?.terms ?? "");
+  const [products, setProducts] = useState<ProductTemplate[]>([]);
+  // Product terms already reflected in the terms box.
+  const addedTerms = useRef<string[]>([]);
 
   useEffect(() => {
     const load = async () => {
       try {
-        const [clientsRes, servicesRes, templatesRes] = await Promise.all([
+        const [clientsRes, servicesRes, templatesRes, productsRes] = await Promise.all([
           fetch("/api/clients?view=options", { cache: "no-store" }),
           fetch("/api/task-categories?lite=true", { cache: "no-store" }),
           fetch("/api/invoices/templates", { cache: "no-store" }),
+          fetch("/api/product-templates", { cache: "no-store" }),
         ]);
+        if (productsRes.ok) {
+          const list: ProductTemplate[] = await productsRes.json();
+          setProducts(list);
+          // A saved or copied document already has its terms: only note which
+          // product they came from, so removing that item removes them.
+          if (from) {
+            const known = from.items.map((item) => {
+              const match = findProducts(list, item.name);
+              return match.length === 1 ? (match[0].terms ?? "") : "";
+            });
+            addedTerms.current = [...new Set(known.filter(Boolean))];
+            setItems((prev) =>
+              prev.map((row, i) => ({ ...row, product: productKey(row.name), productTerms: known[i] ?? "" })),
+            );
+          }
+        }
         if (clientsRes.ok) setClients(await clientsRes.json());
         if (servicesRes.ok) {
           const data = await servicesRes.json();
@@ -159,12 +194,21 @@ export function InvoiceForm({ invoice, docType }: { invoice?: Invoice; docType?:
         setTemplates(invoice ? all : usable);
         const selected = invoice
           ? (all.find((t) => t.id === invoice.templateId) ?? all[0])
-          : usable[0];
+          : (usable.find((t) => t.id === source?.templateId) ?? usable[0]);
         if (!selected) return;
         setTemplateId(selected.id);
 
-        // New invoices start from the template's defaults.
-        if (!invoice) {
+        // A copy keeps the source's content with a new number and dates.
+        if (!invoice && source) {
+          const today = toDateInput();
+          const gap = source.dueDate
+            ? Math.round((Date.parse(source.dueDate) - Date.parse(source.invoiceDate)) / 86_400_000)
+            : selected.paymentTermsDays;
+          setInvoiceNumber(numberFor(selected));
+          if (quote) setValidUntil(addDays(today, 30));
+          setDueDate(addDays(today, Math.max(0, gap)));
+        } else if (!invoice) {
+          // New invoices start from the template's defaults.
           const today = toDateInput();
           setInvoiceNumber(numberFor(selected));
           if (quote) setValidUntil(addDays(today, 30));
@@ -183,7 +227,7 @@ export function InvoiceForm({ invoice, docType }: { invoice?: Invoice; docType?:
       }
     };
     load();
-  }, [invoice]);
+  }, [invoice, source]);
 
   const template = templates.find((t) => t.id === templateId);
   const settings = invoice?.snapshot ?? template ?? DEFAULT_INVOICE_SETTINGS;
@@ -194,7 +238,11 @@ export function InvoiceForm({ invoice, docType }: { invoice?: Invoice; docType?:
     if (!next) return;
     setInvoiceNumber(numberFor(next));
     if (notes === notesFor(settings)) setNotes(notesFor(next));
-    if (terms === settings.defaultTerms) setTerms(next.defaultTerms);
+    // Swap the company's general terms and keep the product terms below them.
+    const general = settings.defaultTerms;
+    if (general ? terms.startsWith(general) : terms === addedTerms.current.join("\n")) {
+      setTerms([next.defaultTerms, terms.slice(general.length).replace(/^\n+/, "")].filter(Boolean).join("\n"));
+    }
     if (!isExport && placeOfSupply === settings.state) setPlaceOfSupply(next.state);
     if (paymentTerms === termLabelForDays(settings.paymentTermsDays)) {
       setPaymentTerms(termLabelForDays(next.paymentTermsDays));
@@ -256,7 +304,43 @@ export function InvoiceForm({ invoice, docType }: { invoice?: Invoice; docType?:
   };
 
   const updateItem = (index: number, field: Exclude<keyof ItemRow, "extra">, value: string) =>
-    setItems((prev) => prev.map((item, i) => (i === index ? { ...item, [field]: value } : item)));
+    setItems((prev) =>
+      prev.map((item, i) => {
+        if (i !== index) return item;
+        const renamed = field === "name" && productKey(value) !== item.product;
+        return { ...item, [field]: value, ...(renamed ? { product: undefined, productTerms: "" } : {}) };
+      }),
+    );
+
+  // Fills the row from a product template; a package adds one row per product.
+  const applyProduct = (index: number, name: string) =>
+    setItems((prev) => {
+      const row = prev[index];
+      const match = findProducts(products, name);
+      if (!row || !match.length || row.product === productKey(name)) return prev;
+      const filled = match.map((product, n) => {
+        const base = n === 0 ? row : emptyItem(settings.defaultTaxRate, settings.defaultSac ?? "");
+        return {
+          ...base,
+          name: product.name,
+          product: productKey(product.name),
+          productTerms: product.terms ?? "",
+          description: base.description || (product.description ?? ""),
+          rate: base.rate || (product.rate == null ? "" : String(product.rate)),
+          sac: product.sac || base.sac,
+          taxRate: product.taxRate == null ? base.taxRate : String(product.taxRate),
+        };
+      });
+      return [...prev.slice(0, index), ...filled, ...prev.slice(index + 1)];
+    });
+
+  useEffect(() => {
+    const before = addedTerms.current;
+    const after = termBlocks(items);
+    if (before.join("\0") === after.join("\0")) return;
+    addedTerms.current = after;
+    setTerms((current) => syncTerms(current, before, after));
+  }, [items]);
 
   const updateExtra = (index: number, id: string, value: string) =>
     setItems((prev) =>
@@ -695,7 +779,7 @@ export function InvoiceForm({ invoice, docType }: { invoice?: Invoice; docType?:
             </CardHeader>
             <CardContent className="space-y-4">
               <datalist id="invoice-services">
-                {services.map((name) => (
+                {[...new Set([...productNames(products), ...services])].map((name) => (
                   <option key={name} value={name} />
                 ))}
               </datalist>
@@ -710,7 +794,15 @@ export function InvoiceForm({ invoice, docType }: { invoice?: Invoice; docType?:
                           list="invoice-services"
                           placeholder="Item or service name"
                           value={item.name}
-                          onChange={(e) => updateItem(index, "name", e.target.value)}
+                          onChange={(e) => {
+                            updateItem(index, "name", e.target.value);
+                            // No inputType (or a replacement) means picked from the list, not typed.
+                            const { inputType } = e.nativeEvent as InputEvent;
+                            if (!inputType || inputType === "insertReplacementText") {
+                              applyProduct(index, e.target.value);
+                            }
+                          }}
+                          onBlur={(e) => applyProduct(index, e.target.value)}
                         />
                         {settings.showSacColumn && (
                           <Input

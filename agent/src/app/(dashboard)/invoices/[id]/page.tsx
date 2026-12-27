@@ -8,12 +8,14 @@ import {
   ArrowLeft,
   Ban,
   CheckCircle2,
+  Copy,
   Download,
   FileCheck2,
   IndianRupee,
   Loader2,
   Mail,
   Send,
+  Star,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -127,6 +129,16 @@ export default function InvoiceDetailPage() {
       `/api/invoices/${id}`,
       { method: "PUT", body: JSON.stringify({ action: "send" }) },
       isQuote ? "Quote marked as sent" : "Invoice marked as sent",
+    );
+    if (data) setInvoice(data);
+  };
+
+  const toggleFavourite = async () => {
+    const favourite = !invoice?.isFavourite;
+    const data = await request(
+      `/api/invoices/${id}`,
+      { method: "PUT", body: JSON.stringify({ action: "favourite", favourite }) },
+      favourite ? "Added to favourites" : "Removed from favourites",
     );
     if (data) setInvoice(data);
   };
@@ -271,6 +283,15 @@ export default function InvoiceDetailPage() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={toggleFavourite} disabled={busy}>
+            <Star className={`h-4 w-4 mr-2 ${invoice.isFavourite ? "fill-amber-400 text-amber-500" : ""}`} />
+            {invoice.isFavourite ? "Favourited" : "Favourite"}
+          </Button>
+          <Link href={`/invoices/create?${isQuote ? "type=quote&" : ""}clone=${id}`}>
+            <Button variant="outline" size="sm">
+              <Copy className="h-4 w-4 mr-2" /> Clone
+            </Button>
+          </Link>
           <Button variant="outline" size="sm" onClick={downloadPdf} disabled={busy}>
             <Download className="h-4 w-4 mr-2" /> PDF
           </Button>

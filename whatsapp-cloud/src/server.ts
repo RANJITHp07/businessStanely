@@ -562,6 +562,9 @@ app.get("/stream", streamAuth, (req, res) => {
 
 const server = app.listen(PORT, () => {
   console.log(`[WhatsApp Cloud] listening on http://localhost:${PORT}`);
+  whatsappService.mergeHiddenChats().catch((error: unknown) => {
+    console.error("[WhatsApp Cloud] merging duplicate chats failed:", error);
+  });
   console.log(`[WhatsApp Cloud] media storage: ${mediaStorage}`);
   whatsappService.startGroupsMonitor();
   whatsappService.ensureInitialized().catch((error: unknown) => {

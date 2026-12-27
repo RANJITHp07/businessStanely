@@ -872,7 +872,11 @@ class CloudWhatsAppService {
     if (!parsed || !message.id) return;
 
     const isGroup = isGroupKey(counterpart);
-    const chatId = isGroup || isLidKey(counterpart) ? counterpart : digitsOnly(counterpart);
+    const chatId = isGroup
+      ? counterpart
+      : isLidKey(counterpart)
+        ? await this.personKey(counterpart)
+        : digitsOnly(counterpart);
     if (!chatId) return;
     const timestamp = Number(message.timestamp ?? 0) * 1000 || Date.now();
     const { chats, contacts, messages } = await getCollections();
@@ -1033,6 +1037,66 @@ class CloudWhatsAppService {
     if (!doc.media.id) throw new CloudApiError("Media is not available.", 404);
     const { buffer, mimetype } = await this.fetchAndStoreMedia(messageId, doc.media.id);
     return { data: buffer.toString("base64"), mimetype, filename: doc.media.filename || undefined };
+  }
+
+  // ---- One chat per person ----
+
+  // A hidden id ("<lid>@lid") whose number is known is stored under the number.
+  private async personKeys(keys: string[]): Promise<(key: string) => string> {
+    const hidden = [...new Set(keys.filter(isLidKey))];
+    if (!hidden.length) return (key) => key;
+    const { lids } = await getCollections();
+    const phoneOf = new Map(
+      (await lids.find({ _id: { $in: hidden } }).toArray()).map((doc) => [doc._id, doc.phone] as const),
+    );
+    return (key) => phoneOf.get(key) ?? key;
+  }
+
+  private async personKey(key: string) {
+    return (await this.personKeys([key]))(key);
+  }
+
+  // Moves hidden-id chats whose number is now known into the number's chat.
+  // Without ids, checks every hidden-id chat.
+  async mergeHiddenChats(ids?: string[]) {
+    const { chats, messages, lids } = await getCollections();
+    const hidden = await chats.find({ _id: ids ? { $in: ids } : /@lid$/ }).toArray();
+    if (!hidden.length) return;
+    const phoneOf = new Map(
+      (await lids.find({ _id: { $in: hidden.map((chat) => chat._id) } }).toArray()).map(
+        (doc) => [doc._id, doc.phone] as const,
+      ),
+    );
+    let merged = 0;
+    for (const from of hidden) {
+      const to = phoneOf.get(from._id) || from.phoneNumber;
+      if (!isLidKey(from._id) || !to) continue;
+      await messages.updateMany({ chatId: from._id }, { $set: { chatId: to } });
+      const into = await chats.findOne({ _id: to });
+      const newer = (from.timestamp ?? 0) > (into?.timestamp ?? 0) || !into?.lastMessage;
+      await chats.updateOne(
+        { _id: to },
+        {
+          $set: {
+            lastMessage: (newer ? from.lastMessage : into?.lastMessage) ?? "",
+            timestamp: Math.max(from.timestamp ?? 0, into?.timestamp ?? 0) || null,
+            lastInboundAt: Math.max(from.lastInboundAt ?? 0, into?.lastInboundAt ?? 0) || null,
+            unreadCount: (from.unreadCount ?? 0) + (into?.unreadCount ?? 0),
+            contactName: into?.contactName || from.contactName || null,
+            profileName: into?.profileName || from.profileName || null,
+          },
+        },
+        { upsert: true },
+      );
+      await chats.deleteOne({ _id: from._id });
+      this.bumpMessages(from._id);
+      this.bumpMessages(to);
+      merged += 1;
+    }
+    if (!merged) return;
+    LOG(`Merged ${merged} duplicate hidden-number chat(s).`);
+    this.bumpChats();
+    publishWhatsAppEvent("chats-updated", { chatId: "numbers" });
   }
 
   // ---- Reads ----
@@ -1275,7 +1339,7 @@ class CloudWhatsAppService {
   }
 
   async listMessages(chatId: string, limit = 80) {
-    const waId = toChatKey(chatId);
+    const waId = await this.personKey(toChatKey(chatId));
     const { chats, messages } = await getCollections();
     const docs = await this.cached(
       `messages:${waId}:${limit}`,
@@ -1391,7 +1455,7 @@ class CloudWhatsAppService {
     media?: { data: string; mimetype: string; filename: string },
     quotedMessageId?: string,
   ) {
-    const waId = toChatKey(chatId);
+    const waId = await this.personKey(toChatKey(chatId));
     // Group sends (and 1:1 sends in direct-via-web mode) go to the linked
     // device and do not need Meta or the 24-hour window.
     if (groupsBridgeEnabled && (isGroupKey(waId) || webDirectEnabled)) {
@@ -1690,10 +1754,11 @@ class CloudWhatsAppService {
   async ingestHistoryMessages(inputs: Array<Parameters<CloudWhatsAppService["ingestGroupMessage"]>[0]>) {
     const docs: CloudMessageDoc[] = [];
     const latest = new Map<string, { timestamp: number; preview: string; name: string | null; group: boolean }>();
+    const keyFor = await this.personKeys(inputs.map((input) => this.ingestKey(input.chatId)));
     for (const input of inputs) {
       const message = input.message;
       if (!message?.id) continue;
-      const key = this.ingestKey(input.chatId);
+      const key = keyFor(this.ingestKey(input.chatId));
       if (!key) continue;
       const parsed = parseWaMessage(message);
       if (!parsed) continue;
@@ -1924,6 +1989,7 @@ class CloudWhatsAppService {
       { ordered: false },
     );
     this.lidCache.clear();
+    await this.mergeHiddenChats(clean.map((pair) => pair.lid));
     if (result.modifiedCount) {
       this.bumpChats();
       publishWhatsAppEvent("chats-updated", { chatId: "numbers" });
@@ -1942,14 +2008,17 @@ class CloudWhatsAppService {
     if (!webDirectEnabled) return;
     const { chats } = await getCollections();
     let changed = false;
-    for (const entry of list) {
-      let key: string;
+    const keyOf = (chatId: string) => {
       try {
-        key = toChatKey(String(entry.chatId ?? ""));
+        return toChatKey(chatId);
       } catch {
-        continue;
+        return "";
       }
-      if (isGroupKey(key)) continue;
+    };
+    const keyFor = await this.personKeys(list.map((entry) => keyOf(String(entry.chatId ?? ""))));
+    for (const entry of list) {
+      const key = keyFor(keyOf(String(entry.chatId ?? "")));
+      if (!key || isGroupKey(key)) continue;
       const update: Record<string, Record<string, unknown>> = {
         $setOnInsert: { lastMessage: "", unreadCount: Math.max(0, Number(entry.unreadCount ?? 0)) },
       };
@@ -1972,6 +2041,7 @@ class CloudWhatsAppService {
     const { chats, contacts } = await getCollections();
     let changed = false;
     let contactsChanged = false;
+    const pairs: Array<{ lid: string; phone: string }> = [];
     for (const entry of list) {
       let waId: string;
       try {
@@ -1989,6 +2059,7 @@ class CloudWhatsAppService {
         { upsert: true },
       );
       const phoneNumber = isLidKey(waId) ? digitsOnly(String(entry.phoneNumber ?? "")) : "";
+      if (phoneNumber) pairs.push({ lid: waId, phone: phoneNumber });
       const result = await chats.updateOne(
         { _id: waId, $or: [{ contactName: { $ne: name } }, ...(phoneNumber ? [{ phoneNumber: { $ne: phoneNumber } }] : [])] },
         { $set: { contactName: name, ...(phoneNumber ? { phoneNumber } : {}) } },
@@ -1996,6 +2067,7 @@ class CloudWhatsAppService {
       if (saved.upsertedCount || saved.modifiedCount) contactsChanged = true;
       if (result.modifiedCount) changed = true;
     }
+    await this.ingestLidPhones(pairs);
     // New contacts change search results even when no chat row changed.
     if (changed || contactsChanged) this.bumpChats();
     if (changed) publishWhatsAppEvent("chats-updated", { chatId: "contacts" });

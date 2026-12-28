@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentAgent } from "@/lib/auth";
-import { assertPrefixFree, getAllTemplates, InvoiceInputError, sanitizeTemplateInput } from "@/lib/invoiceServer";
+import { assertPrefixFree, getAllTemplates, InvoiceInputError, sanitizeTemplateInput, updateTemplate } from "@/lib/invoiceServer";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -30,7 +30,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
     const data = sanitizeTemplateInput(body);
     await assertPrefixFree(data.numberPrefix, id);
-    const template = await prisma.invoiceTemplate.update({ where: { id }, data });
+    const template = await updateTemplate(id, data);
     return NextResponse.json(template);
   } catch (error) {
     if (error instanceof InvoiceInputError) {

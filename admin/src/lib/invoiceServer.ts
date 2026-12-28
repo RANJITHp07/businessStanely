@@ -28,6 +28,21 @@ export function sanitizeTemplateInput(body: Record<string, unknown>) {
   return data;
 }
 
+// Prisma turns each updated field into a pipeline stage, and shared Atlas
+// clusters reject pipelines longer than 50, so a template is saved in batches.
+const UPDATE_BATCH_SIZE = 40;
+
+export async function updateTemplate(id: string, data: Record<string, unknown>) {
+  const entries = Object.entries(data);
+  const updates = [];
+  for (let i = 0; i < entries.length; i += UPDATE_BATCH_SIZE) {
+    const batch = Object.fromEntries(entries.slice(i, i + UPDATE_BATCH_SIZE));
+    updates.push(prisma.invoiceTemplate.update({ where: { id }, data: batch }));
+  }
+  const results = await prisma.$transaction(updates);
+  return results[results.length - 1];
+}
+
 /** Two series with one prefix would produce the same invoice numbers. */
 export async function assertPrefixFree(prefix: unknown, ownId?: string) {
   if (typeof prefix !== "string") return;

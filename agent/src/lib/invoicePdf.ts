@@ -11,7 +11,8 @@ export async function downloadInvoicePdf(node: HTMLElement, filename: string) {
   const PAGE_H_MM = 297;
   const MARGIN_MM = 8; // top margin on later pages, bottom margin on every page
 
-  const png = await toPng(node, { pixelRatio: 2, backgroundColor: "#ffffff", cacheBust: true });
+  // 4x the on-screen size is about 380 dpi on A4, so small text stays sharp.
+  const png = await toPng(node, { pixelRatio: 4, backgroundColor: "#ffffff", cacheBust: true });
   const image = await new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
@@ -40,9 +41,21 @@ export async function downloadInvoicePdf(node: HTMLElement, filename: string) {
     if (rect.height > 0) blocked.push({ top: rect.top - origin, bottom: rect.bottom - origin });
   });
 
+  // Totals and bank/signature boxes move to the next page whole. The extra pixels
+  // below stop a cut just above their border, which would print two lines.
+  node.querySelectorAll("[data-keep]").forEach((el) => {
+    const rect = el.getBoundingClientRect();
+    if (rect.height < (PAGE_H_MM / 3) * pxPerMm) {
+      blocked.push({ top: rect.top - origin, bottom: rect.bottom - origin + 3 });
+    }
+  });
+
   const isClear = (y: number) => !blocked.some((b) => b.top + 1 < y && y < b.bottom - 1);
 
-  const pdf = new jsPDF({ unit: "mm", format: "a4" });
+  // The ruled box is closed at the foot of a page and reopened on the next.
+  const frame = node.querySelector(".invoice-framed")?.getBoundingClientRect();
+
+  const pdf = new jsPDF({ unit: "mm", format: "a4", compress: true });
   let start = 0;
   let page = 0;
   while (start < totalPx - 1) {
@@ -70,7 +83,16 @@ export async function downloadInvoicePdf(node: HTMLElement, filename: string) {
     ctx.drawImage(image, 0, Math.round(start * imgScale), image.width, slice.height, 0, 0, image.width, slice.height);
 
     if (page > 0) pdf.addPage();
-    pdf.addImage(slice.toDataURL("image/png"), "PNG", 0, topMm, PAGE_W_MM, (end - start) / pxPerMm);
+    pdf.addImage(slice.toDataURL("image/png"), "PNG", 0, topMm, PAGE_W_MM, (end - start) / pxPerMm, undefined, "FAST");
+    if (frame) {
+      const left = (frame.left - node.getBoundingClientRect().left) / pxPerMm;
+      const right = left + frame.width / pxPerMm;
+      const crosses = (y: number) => y > frame.top - origin + 1 && y < frame.bottom - origin - 1;
+      pdf.setDrawColor(107, 114, 128);
+      pdf.setLineWidth(0.26);
+      if (crosses(start)) pdf.line(left, topMm, right, topMm);
+      if (crosses(end)) pdf.line(left, topMm + (end - start) / pxPerMm, right, topMm + (end - start) / pxPerMm);
+    }
     start = end;
     page += 1;
   }

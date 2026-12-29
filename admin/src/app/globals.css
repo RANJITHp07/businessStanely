@@ -202,3 +202,49 @@ body {
     display: block !important;
   }
 }
+
+/* Ruled box around a printed quote or invoice (InvoiceDocument). */
+.invoice-framed {
+  border: 1px solid #6b7280;
+}
+.invoice-framed .invoice-section {
+  margin: 0;
+  padding: 2mm 3mm;
+  border-bottom: 1px solid #6b7280;
+}
+.invoice-framed .invoice-section:last-child {
+  border-bottom: 0;
+}
+.invoice-framed .invoice-items th,
+.invoice-framed .invoice-items td {
+  border: 1px solid #9ca3af;
+}
+.invoice-framed .invoice-items tr > :first-child {
+  border-left: 0;
+}
+.invoice-framed .invoice-items tr > :last-child {
+  border-right: 0;
+}
+.invoice-framed .invoice-items thead th {
+  border-top: 0;
+}
+.invoice-framed .invoice-split {
+  display: flex;
+  border-bottom: 1px solid #6b7280;
+}
+.invoice-framed .invoice-split:last-child {
+  border-bottom: 0;
+}
+.invoice-framed .invoice-split > * {
+  padding: 2mm 3mm;
+}
+/* The left column is always the taller one's height, so it draws the divider. */
+.invoice-framed .invoice-split > :first-child:not(:only-child) {
+  border-right: 1px solid #6b7280;
+}
+/* The totals table keeps its own height instead of stretching its rows. */
+.invoice-framed .invoice-split > table {
+  align-self: flex-start;
+  border-collapse: separate;
+  border-spacing: 0;
+}

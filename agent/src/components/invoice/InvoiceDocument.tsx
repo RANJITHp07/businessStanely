@@ -112,15 +112,17 @@ export function InvoiceDocument({ settings: baseSettings, invoice }: Props) {
   return (
     <div
       className="invoice-document bg-white text-[12px] leading-relaxed text-gray-800 mx-auto"
-      style={{ width: "210mm", minHeight: "297mm", padding: headerBand ? 0 : "12mm 14mm" }}
+      style={{ width: "210mm", minHeight: "297mm", padding: "10mm" }}
     >
+      {/* Quotes and invoices print inside a ruled box; see .invoice-framed in globals.css. */}
+      <div className="invoice-framed">
       {/* Header */}
       <div
         className="flex justify-between gap-6"
         style={
           headerBand
-            ? { backgroundColor: accent, color: "#fff", padding: "10mm 14mm 7mm" }
-            : { borderBottom: style === "classic" ? `3px solid ${accent}` : "1px solid #e5e7eb", paddingBottom: "6mm" }
+            ? { backgroundColor: accent, color: "#fff", padding: "5mm 3mm" }
+            : { padding: "3mm", borderBottom: "1px solid #6b7280" }
         }
       >
         <div className="flex gap-4 min-w-0">
@@ -164,9 +166,9 @@ export function InvoiceDocument({ settings: baseSettings, invoice }: Props) {
         </div>
       </div>
 
-      <div style={headerBand ? { padding: "7mm 14mm 12mm" } : { paddingTop: "5mm" }}>
+      <div>
         {/* Bill to + invoice meta */}
-        <div className="flex justify-between gap-6">
+        <div className="invoice-section flex justify-between gap-6">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase text-gray-500">{label("billTo")}</p>
             <p className="text-[14px] font-semibold">{invoice.customerName || "Customer name"}</p>
@@ -203,10 +205,10 @@ export function InvoiceDocument({ settings: baseSettings, invoice }: Props) {
           </table>
         </div>
 
-        {declaration && <p className="mt-4 text-[11px] font-semibold uppercase">{declaration}</p>}
+        {declaration && <p className="invoice-section mt-4 text-[11px] font-semibold uppercase">{declaration}</p>}
 
         {/* Items */}
-        <table className="w-full mt-5 border-collapse">
+        <table className="invoice-items w-full border-collapse">
           <thead>
             <tr style={tableHeadStyle}>
               {shows("itemNumber") && <th className="text-left px-2 py-2 w-8">{label("itemNumber")}</th>}
@@ -259,7 +261,7 @@ export function InvoiceDocument({ settings: baseSettings, invoice }: Props) {
         </table>
 
         {/* Totals */}
-        <div className="flex justify-between gap-6 mt-4">
+        <div data-keep className="invoice-split">
           <div className="flex-1 min-w-0">
             <p className="text-[11px] font-semibold uppercase text-gray-500">{label("totalInWords")}</p>
             <p className="italic font-medium">{amountInWords(totals.total, currency)}</p>
@@ -294,12 +296,6 @@ export function InvoiceDocument({ settings: baseSettings, invoice }: Props) {
                   ))}
                 </tbody>
               </table>
-            )}
-            {invoice.notes && (
-              <div className="mt-4">
-                <p className="text-[11px] font-semibold uppercase text-gray-500">{label("notes")}</p>
-                <p className="whitespace-pre-line">{invoice.notes}</p>
-              </div>
             )}
           </div>
 
@@ -337,8 +333,17 @@ export function InvoiceDocument({ settings: baseSettings, invoice }: Props) {
           </table>
         </div>
 
-        {/* Notes, bank details, signature */}
-        <div className="flex justify-between gap-6 mt-6">
+        {/* Notes and terms take the full width, so a part that runs onto the next
+            page does not leave an empty column beside it. */}
+        {invoice.notes && (
+          <div className="invoice-section mt-4">
+            <p className="text-[11px] font-semibold uppercase text-gray-500">{label("notes")}</p>
+            <p className="whitespace-pre-line">{invoice.notes}</p>
+          </div>
+        )}
+
+        {/* Bank details, signature */}
+        <div data-keep className="invoice-split">
           <div className="flex-1 min-w-0 space-y-4">
             {hasBank && (
               <div>
@@ -353,12 +358,6 @@ export function InvoiceDocument({ settings: baseSettings, invoice }: Props) {
                 {settings.iban && <p>IBAN: {settings.iban}</p>}
                 {settings.bankAddress && <p>Bank Address: {settings.bankAddress}</p>}
                 {!isExport && settings.upiId && <p>UPI: {settings.upiId}</p>}
-              </div>
-            )}
-            {invoice.terms && (
-              <div>
-                <p className="text-[11px] font-semibold uppercase text-gray-500">{label("terms")}</p>
-                <p className="whitespace-pre-line text-[11px]">{invoice.terms}</p>
               </div>
             )}
           </div>
@@ -378,11 +377,19 @@ export function InvoiceDocument({ settings: baseSettings, invoice }: Props) {
           )}
         </div>
 
+        {invoice.terms && (
+          <div className="invoice-section mt-4">
+            <p className="text-[11px] font-semibold uppercase text-gray-500">{label("terms")}</p>
+            <p className="whitespace-pre-line text-[11px]">{invoice.terms}</p>
+          </div>
+        )}
+
         {settings.footerText && (
-          <p className="mt-6 pt-3 border-t border-gray-200 text-center text-[10px] text-gray-500">
+          <p className="invoice-section mt-6 pt-3 border-t border-gray-200 text-center text-[10px] text-gray-500">
             {settings.footerText}
           </p>
         )}
+      </div>
       </div>
     </div>
   );

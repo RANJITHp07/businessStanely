@@ -39,7 +39,7 @@ export async function GET(req: NextRequest, { params }: Params) {
 
 /**
  * Body with `action` changes status only: "send" (Draft -> Sent), "void".
- * Any other body is a full edit, allowed until the invoice is voided.
+ * Any other body is a full edit: quotes only, allowed until the quote is voided.
  */
 export async function PUT(req: NextRequest, { params }: Params) {
   try {
@@ -159,8 +159,26 @@ export async function PUT(req: NextRequest, { params }: Params) {
       return NextResponse.json(invoice);
     }
 
-    // Agents cannot edit a saved quote or invoice; only the status actions above are allowed.
-    return NextResponse.json({ error: "Editing saved invoices is not available to agents." }, { status: 403 });
+    // Agents can edit their own quotes; saved invoices stay locked.
+    if (!isQuoteDoc) {
+      return NextResponse.json({ error: "Editing saved invoices is not available to agents." }, { status: 403 });
+    }
+    if (existing.status === "Void") {
+      return NextResponse.json({ error: "A void quote cannot be edited." }, { status: 400 });
+    }
+
+    const settings = await settingsFor(existing);
+    const fields = buildInvoiceFields(body, settings.state, 0, !!settings.noGst, false, true);
+    const invoiceNumber =
+      typeof body.invoiceNumber === "string" && body.invoiceNumber.trim()
+        ? body.invoiceNumber.trim()
+        : existing.invoiceNumber;
+
+    const invoice = await prisma.invoice.update({
+      where: { id },
+      data: { ...fields, invoiceNumber },
+    });
+    return NextResponse.json(invoice);
   } catch (error) {
     if (error instanceof InvoiceInputError) {
       return NextResponse.json({ error: error.message }, { status: 400 });

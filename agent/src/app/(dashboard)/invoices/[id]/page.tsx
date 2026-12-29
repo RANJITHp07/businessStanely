@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  Edit,
   FileCheck2,
   IndianRupee,
   Loader2,
@@ -292,6 +293,13 @@ export default function InvoiceDetailPage() {
               <Copy className="h-4 w-4 mr-2" /> Clone
             </Button>
           </Link>
+          {isQuote && !isVoid && (
+            <Link href={`/invoices/${id}/edit`}>
+              <Button variant="outline" size="sm">
+                <Edit className="h-4 w-4 mr-2" /> Edit
+              </Button>
+            </Link>
+          )}
           <Button variant="outline" size="sm" onClick={downloadPdf} disabled={busy}>
             <Download className="h-4 w-4 mr-2" /> PDF
           </Button>

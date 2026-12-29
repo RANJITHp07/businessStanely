@@ -21,11 +21,15 @@ export async function downloadInvoicePdf(node: HTMLElement, filename: string) {
   });
 
   const pxPerMm = node.offsetWidth / PAGE_W_MM;
-  const totalPx = node.offsetHeight;
   const imgScale = image.width / node.offsetWidth;
 
   // Boxes a page break must not cross: every line of text and every image.
   const origin = node.getBoundingClientRect().top;
+  // A ruled box, closed at the foot of a page and reopened on the next.
+  const frame = node.querySelector(".invoice-framed")?.getBoundingClientRect();
+  // Stop at the end of the box: the sheet is a full A4 tall even when the content
+  // is shorter, and that blank tail would otherwise print as an extra page.
+  const totalPx = frame ? Math.min(node.offsetHeight, frame.bottom - origin + 1) : node.offsetHeight;
   const blocked: { top: number; bottom: number }[] = [];
   const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
@@ -52,9 +56,6 @@ export async function downloadInvoicePdf(node: HTMLElement, filename: string) {
 
   const isClear = (y: number) => !blocked.some((b) => b.top + 1 < y && y < b.bottom - 1);
 
-  // The ruled box is closed at the foot of a page and reopened on the next.
-  const frame = node.querySelector(".invoice-framed")?.getBoundingClientRect();
-
   const pdf = new jsPDF({ unit: "mm", format: "a4", compress: true });
   let start = 0;
   let page = 0;
@@ -62,7 +63,8 @@ export async function downloadInvoicePdf(node: HTMLElement, filename: string) {
     const topMm = page === 0 ? 0 : MARGIN_MM;
     const capacity = (PAGE_H_MM - topMm - MARGIN_MM) * pxPerMm;
     let end = totalPx;
-    if (totalPx - start > capacity) {
+    // What is left may run into the bottom margin rather than start another page.
+    if (totalPx - start > (PAGE_H_MM - topMm - 2) * pxPerMm) {
       end = start + capacity;
       // Walk up to the nearest gap between lines, but not past half a page.
       for (let y = end; y > start + capacity / 2; y -= 1) {

@@ -34,7 +34,7 @@ export default function ProductTemplatesPage() {
         if (!res.ok) throw new Error();
         setTemplates(await res.json());
       })
-      .catch(() => toast.error("Failed to load product templates"))
+      .catch(() => toast.error("Failed to load the Service Store"))
       .finally(() => setLoading(false));
 
   useEffect(() => {
@@ -72,7 +72,7 @@ export default function ProductTemplatesPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to save");
-      toast.success("Product template saved");
+      toast.success("Service saved");
       setEditing(null);
       load();
     } catch (error) {
@@ -86,7 +86,7 @@ export default function ProductTemplatesPage() {
     if (!window.confirm(`Delete "${template.name}"? Existing quotes and invoices do not change.`)) return;
     const res = await fetch(`/api/product-templates/${template.id}`, { method: "DELETE" }).catch(() => null);
     if (!res?.ok) return toast.error("Failed to delete");
-    toast.success("Product template deleted");
+    toast.success("Service deleted");
     load();
   };
 
@@ -100,14 +100,14 @@ export default function ProductTemplatesPage() {
             </Button>
           </Link>
           <div>
-            <h1 className="text-2xl font-bold">Product Templates</h1>
+            <h1 className="text-2xl font-bold">Service Store</h1>
             <p className="text-sm text-muted-foreground">
               A product or a package. Picking it in a quote or invoice fills the items and their terms.
             </p>
           </div>
         </div>
         <Button onClick={() => open()}>
-          <Plus className="h-4 w-4 mr-2" /> New Product Template
+          <Plus className="h-4 w-4 mr-2" /> New Service
         </Button>
       </div>
 
@@ -116,7 +116,7 @@ export default function ProductTemplatesPage() {
           <Loader2 className="h-6 w-6 animate-spin text-gray-500" />
         </div>
       ) : templates.length === 0 ? (
-        <p className="py-12 text-center text-muted-foreground">No product templates yet.</p>
+        <p className="py-12 text-center text-muted-foreground">No services yet.</p>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
           {templates.map((template) => (
@@ -149,12 +149,12 @@ export default function ProductTemplatesPage() {
       <Dialog open={!!editing} onOpenChange={(value) => !value && setEditing(null)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{editing?.id ? "Edit product template" : "New product template"}</DialogTitle>
+            <DialogTitle>{editing?.id ? "Edit service" : "New service"}</DialogTitle>
           </DialogHeader>
           {editing && (
             <div className="space-y-4">
               <div className="space-y-2">
-                <Label>Template name *</Label>
+                <Label>Service name *</Label>
                 <Input
                   placeholder="e.g. ITR Filing, Tax Package"
                   value={editing.name}

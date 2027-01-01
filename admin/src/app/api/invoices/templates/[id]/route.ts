@@ -29,7 +29,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
     }
 
     const data = sanitizeTemplateInput(body);
-    await assertPrefixFree(data.numberPrefix, id);
+    await assertPrefixFree(data, id);
     const template = await updateTemplate(id, data);
     return NextResponse.json(template);
   } catch (error) {

@@ -43,11 +43,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { downloadInvoicePdf } from "@/lib/invoicePdf";
+import { DocHistory } from "@/components/invoice/DocHistory";
 import { InvoiceDocument } from "@/components/invoice/InvoiceDocument";
 import { ScaledPreview } from "@/components/invoice/ScaledPreview";
 import {
   addDays,
   formatDate,
+  termLabelForDays,
   formatMoney,
   getDisplayStatus,
   PAYMENT_MODES,
@@ -153,7 +155,16 @@ export default function InvoiceDetailPage() {
     if (!convertDue) return toast.error("Enter a due date");
     const data = await request(
       `/api/invoices/${id}`,
-      { method: "PUT", body: JSON.stringify({ action: "convert", dueDate: convertDue }) },
+      { method: "PUT", body: JSON.stringify({
+          action: "convert",
+          dueDate: convertDue,
+          // Named only while the due date is still the template's default.
+          paymentTerms:
+            settings && convertDue === addDays(toDateInput(), settings.paymentTermsDays)
+              ? termLabelForDays(settings.paymentTermsDays)
+              : "",
+        }),
+      },
       "Quote converted to invoice",
     );
     if (data) {
@@ -288,7 +299,7 @@ export default function InvoiceDetailPage() {
             <Star className={`h-4 w-4 mr-2 ${invoice.isFavourite ? "fill-amber-400 text-amber-500" : ""}`} />
             {invoice.isFavourite ? "Favourited" : "Favourite"}
           </Button>
-          <Link href={`/invoices/create?${isQuote ? "type=quote&" : ""}clone=${id}`}>
+          <Link href={`/invoices/create?type=quote&clone=${id}`}>
             <Button variant="outline" size="sm">
               <Copy className="h-4 w-4 mr-2" /> Clone
             </Button>
@@ -419,6 +430,8 @@ export default function InvoiceDetailPage() {
           )}
         </div>
       </div>
+
+      <DocHistory id={id} version={invoice} />
 
       <Dialog open={convertOpen} onOpenChange={setConvertOpen}>
         <DialogContent>

@@ -422,6 +422,23 @@ export const STATUS_STYLES: Record<InvoiceStatus, string> = {
   Void: "bg-zinc-200 text-zinc-600 border-zinc-300 line-through",
 };
 
+export const PAYMENT_TERM_OPTIONS = [
+  { label: "Due on Receipt", days: 0 },
+  { label: "Net 7", days: 7 },
+  { label: "Net 15", days: 15 },
+  { label: "Net 30", days: 30 },
+  { label: "Net 45", days: 45 },
+  { label: "Net 60", days: 60 },
+];
+
+/** A template may use any number of days, so not every label is a preset. */
+export const termLabelForDays = (days: number) =>
+  PAYMENT_TERM_OPTIONS.find((t) => t.days === days)?.label ?? `Net ${days}`;
+
+export const daysForTermLabel = (label: string) =>
+  PAYMENT_TERM_OPTIONS.find((t) => t.label === label)?.days ??
+  (/^Net \d+$/.test(label) ? Number(label.slice(4)) : undefined);
+
 export function formatInvoiceNumber(prefix: string, value: number, padding: number) {
   return `${prefix}${String(value).padStart(Math.max(0, padding), "0")}`;
 }

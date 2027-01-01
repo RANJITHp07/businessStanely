@@ -7,7 +7,9 @@ import {
   buildInvoiceFields,
   getAllTemplates,
   InvoiceInputError,
+  takeNumber,
 } from "@/lib/invoiceServer";
+import { actorOf, addEvent } from "@/lib/invoiceHistory";
 
 const LIST_SELECT = {
   id: true,
@@ -77,51 +79,13 @@ export async function POST(req: NextRequest) {
     );
     const status = body.saveAs === "sent" ? "Sent" : body.saveAs === "unpaid" && !quote ? "Unpaid" : "Draft";
 
-    // A typed-in number is used as is; otherwise take the next one in the
-    // series. The counter is bumped atomically so two admins saving at once
-    // don't get the same number.
-    const manualNumber =
-      typeof body.invoiceNumber === "string" ? body.invoiceNumber.trim() : "";
-    let invoiceNumber = manualNumber;
-    if (quote) {
-      // Quotes count in their own series (QT-000001...).
-      const suggested = nextQuoteNumberOf(settings);
-      if (settings.quoteNextNumber == null) {
-        await prisma.invoiceTemplate.update({ where: { id: settings.id }, data: { quoteNextNumber: 1 } });
-      }
-      if (!invoiceNumber || invoiceNumber === suggested) {
-        const bumped = await prisma.invoiceTemplate.update({
-          where: { id: settings.id },
-          data: { quoteNextNumber: { increment: 1 } },
-        });
-        if (!invoiceNumber) {
-          invoiceNumber = formatInvoiceNumber(
-            bumped.quotePrefix || "QT-",
-            (bumped.quoteNextNumber ?? 2) - 1,
-            bumped.numberPadding,
-          );
-        }
-      }
-    } else if (!invoiceNumber) {
-      const bumped = await prisma.invoiceTemplate.update({
-        where: { id: settings.id },
-        data: { nextNumber: { increment: 1 } },
-      });
-      invoiceNumber = formatInvoiceNumber(
-        bumped.numberPrefix,
-        bumped.nextNumber - 1,
-        bumped.numberPadding,
-      );
-    } else if (
-      manualNumber ===
-      formatInvoiceNumber(settings.numberPrefix, settings.nextNumber, settings.numberPadding)
-    ) {
-      // The admin kept the suggested number: move the series past it.
-      await prisma.invoiceTemplate.update({
-        where: { id: settings.id },
-        data: { nextNumber: { increment: 1 } },
-      });
-    }
+    // A typed-in number is used as is. A blank or untouched suggestion takes
+    // the next one in the template's series (quotes count separately).
+    const typed = typeof body.invoiceNumber === "string" ? body.invoiceNumber.trim() : "";
+    const suggested = quote
+      ? nextQuoteNumberOf(settings)
+      : formatInvoiceNumber(settings.numberPrefix, settings.nextNumber, settings.numberPadding);
+    const invoiceNumber = typed && typed !== suggested ? typed : await takeNumber(settings.id, quote);
 
     const invoice = await prisma.invoice.create({
       data: {
@@ -132,6 +96,7 @@ export async function POST(req: NextRequest) {
         status,
         sentAt: status === "Sent" ? new Date() : null,
         payments: [],
+        history: addEvent({}, actorOf(agent), quote ? "Quote created" : "Invoice created", invoiceNumber),
         createdByUserId: agent.id,
       },
     });

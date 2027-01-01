@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentAgent } from "@/lib/auth";
-import { formatInvoiceNumber, pickSettings } from "@/lib/invoice";
+import { pickSettings } from "@/lib/invoice";
 import {
   buildInvoiceFields,
   getAllTemplates,
   InvoiceInputError,
+  takeNumber,
 } from "@/lib/invoiceServer";
+import { actorOf, addEvent } from "@/lib/invoiceHistory";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -98,16 +100,13 @@ export async function PUT(req: NextRequest, { params }: Params) {
       if (!template) {
         return NextResponse.json({ error: "Create an invoice template first." }, { status: 400 });
       }
-      const bumped = await prisma.invoiceTemplate.update({
-        where: { id: template.id },
-        data: { nextNumber: { increment: 1 } },
-      });
+      const number = await takeNumber(template.id, false);
       const invoice = await prisma.invoice.update({
         where: { id },
         data: {
           docType: "invoice",
           quoteNumber: existing.invoiceNumber,
-          invoiceNumber: formatInvoiceNumber(bumped.numberPrefix, bumped.nextNumber - 1, bumped.numberPadding),
+          invoiceNumber: number,
           invoiceDate,
           dueDate,
           validUntil: null,
@@ -115,6 +114,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
           status: "Unpaid",
           sentAt: null,
           convertedAt: new Date(),
+          history: addEvent(existing, actorOf(agent), "Converted to invoice", `${existing.invoiceNumber} became ${number}`),
         },
       });
       return NextResponse.json(invoice);
@@ -127,7 +127,10 @@ export async function PUT(req: NextRequest, { params }: Params) {
       if (existing.status !== "Draft") {
         return NextResponse.json({ error: "Only draft invoices can be saved as unpaid." }, { status: 400 });
       }
-      const invoice = await prisma.invoice.update({ where: { id }, data: { status: "Unpaid" } });
+      const invoice = await prisma.invoice.update({
+        where: { id },
+        data: { status: "Unpaid", history: addEvent(existing, actorOf(agent), "Saved as unpaid") },
+      });
       return NextResponse.json(invoice);
     }
 
@@ -137,7 +140,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
       }
       const invoice = await prisma.invoice.update({
         where: { id },
-        data: { status: "Sent", sentAt: new Date() },
+        data: { status: "Sent", sentAt: new Date(), history: addEvent(existing, actorOf(agent), "Marked as sent") },
       });
       return NextResponse.json(invoice);
     }
@@ -154,7 +157,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
       }
       const invoice = await prisma.invoice.update({
         where: { id },
-        data: { status: "Void", voidAt: new Date(), balanceDue: 0 },
+        data: { status: "Void", voidAt: new Date(), balanceDue: 0, history: addEvent(existing, actorOf(agent), "Voided") },
       });
       return NextResponse.json(invoice);
     }
@@ -176,7 +179,21 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
     const invoice = await prisma.invoice.update({
       where: { id },
-      data: { ...fields, invoiceNumber },
+      data: {
+        ...fields,
+        invoiceNumber,
+        history: addEvent(
+          existing,
+          actorOf(agent),
+          "Edited",
+          [
+            invoiceNumber !== existing.invoiceNumber && `Number ${existing.invoiceNumber} to ${invoiceNumber}`,
+            fields.total !== existing.total && `Total ${existing.total} to ${fields.total}`,
+          ]
+            .filter(Boolean)
+            .join(", ") || null,
+        ),
+      },
     });
     return NextResponse.json(invoice);
   } catch (error) {

@@ -299,83 +299,88 @@ export function InvoiceDocument({ settings: baseSettings, invoice }: Props) {
             )}
           </div>
 
-          <table className="w-[75mm] text-[12px] shrink-0">
-            <tbody>
-              <TotalRow label={label("subTotal")} value={plain(totals.subTotal)} />
-              {totals.discountAmount > 0 && (
-                <TotalRow
-                  label={`${invoice.discountLabel || label("discount")}${invoice.discountType === "percent" ? ` (${invoice.discountValue}%)` : ""}`}
-                  value={`(-) ${plain(totals.discountAmount)}`}
-                />
-              )}
-              {taxKeys.map((key) => {
-                const value =
-                  key === "gst" ? totals.taxTotal : key === "igst" ? totals.igst : key === "cgst" ? totals.cgst : totals.sgst;
-                return value > 0 && <TotalRow key={key} label={label(key)} value={plain(value)} />;
-              })}
-              {invoice.adjustment !== 0 && (
-                <TotalRow label={invoice.adjustmentLabel || label("adjustment")} value={plain(invoice.adjustment)} />
-              )}
-              <tr style={{ borderTop: `2px solid ${accent}` }}>
-                <td className="py-2 font-bold">{label("total")}</td>
-                <td className="py-2 text-right font-bold">{money(totals.total)}</td>
-              </tr>
-              {!quote && amountPaid > 0 && (
-                <TotalRow label={label("paymentMade")} value={`(-) ${plain(amountPaid)}`} />
-              )}
-              {!quote && (
-                <tr style={style === "minimal" ? undefined : { backgroundColor: `${accent}14` }}>
-                  <td className="py-2 px-1 font-bold">{label("balanceDue")}</td>
-                  <td className="py-2 px-1 text-right font-bold">{money(balanceDue)}</td>
+          <div className="w-[75mm] shrink-0">
+            <table className="w-full text-[12px]">
+              <tbody>
+                <TotalRow label={label("subTotal")} value={plain(totals.subTotal)} />
+                {totals.discountAmount > 0 && (
+                  <TotalRow
+                    label={`${invoice.discountLabel || label("discount")}${invoice.discountType === "percent" ? ` (${invoice.discountValue}%)` : ""}`}
+                    value={`(-) ${plain(totals.discountAmount)}`}
+                  />
+                )}
+                {taxKeys.map((key) => {
+                  const value =
+                    key === "gst" ? totals.taxTotal : key === "igst" ? totals.igst : key === "cgst" ? totals.cgst : totals.sgst;
+                  return value > 0 && <TotalRow key={key} label={label(key)} value={plain(value)} />;
+                })}
+                {invoice.adjustment !== 0 && (
+                  <TotalRow label={invoice.adjustmentLabel || label("adjustment")} value={plain(invoice.adjustment)} />
+                )}
+                <tr style={{ borderTop: `2px solid ${accent}` }}>
+                  <td className="py-2 font-bold">{label("total")}</td>
+                  <td className="py-2 text-right font-bold">{money(totals.total)}</td>
                 </tr>
-              )}
-            </tbody>
-          </table>
+                {!quote && amountPaid > 0 && (
+                  <TotalRow label={label("paymentMade")} value={`(-) ${plain(amountPaid)}`} />
+                )}
+                {!quote && (
+                  <tr style={style === "minimal" ? undefined : { backgroundColor: `${accent}14` }}>
+                    <td className="py-2 px-1 font-bold">{label("balanceDue")}</td>
+                    <td className="py-2 px-1 text-right font-bold">{money(balanceDue)}</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
 
-        {/* Notes and terms take the full width, so a part that runs onto the next
-            page does not leave an empty column beside it. */}
-        {invoice.notes && (
-          <div className="invoice-section mt-4">
-            <p className="text-[11px] font-semibold uppercase text-gray-500">{label("notes")}</p>
-            <p className="whitespace-pre-line">{invoice.notes}</p>
-          </div>
-        )}
-
-        {/* Bank details, signature */}
-        <div data-keep className="invoice-split">
-          <div className="flex-1 min-w-0 space-y-4">
-            {hasBank && (
-              <div>
-                <p className="text-[11px] font-semibold uppercase text-gray-500">{label("paymentDetails")}</p>
-                {settings.bankAccountName && <p>Name: {settings.bankAccountName}</p>}
-                {settings.bankAccountType && <p>Account Type: {settings.bankAccountType}</p>}
-                {settings.bankName && <p>Bank: {settings.bankName}</p>}
-                {settings.bankAccountNumber && <p>A/c No: {settings.bankAccountNumber}</p>}
-                {settings.bankIfsc && <p>IFSC: {settings.bankIfsc}</p>}
-                {settings.bankBranch && <p>Branch: {settings.bankBranch}</p>}
-                {settings.swiftCode && <p>SWIFT: {settings.swiftCode}</p>}
-                {settings.iban && <p>IBAN: {settings.iban}</p>}
-                {settings.bankAddress && <p>Bank Address: {settings.bankAddress}</p>}
-                {!isExport && settings.upiId && <p>UPI: {settings.upiId}</p>}
+        {/* Notes on the left, signature on the right, under the totals column */}
+        {(invoice.notes || settings.showSignature) && (
+          <div data-keep className="invoice-split">
+            <div className="flex-1 min-w-0">
+              {invoice.notes && (
+                <>
+                  <p className="text-[11px] font-semibold uppercase text-gray-500">{label("notes")}</p>
+                  <p className="whitespace-pre-line">{invoice.notes}</p>
+                </>
+              )}
+            </div>
+            {settings.showSignature && (
+              <div className="w-[75mm] shrink-0 self-start text-center">
+                {settings.signature ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={settings.signature} alt="Signature" className="h-16 mx-auto object-contain" />
+                ) : (
+                  <div className="h-16" />
+                )}
+                <p className="border-t border-gray-400 pt-1 text-[11px]">
+                  {settings.signatoryLabel || "Authorized Signatory"}
+                </p>
+                {settings.businessName && <p className="text-[11px] font-medium">For {settings.businessName}</p>}
               </div>
             )}
           </div>
-          {settings.showSignature && (
-            <div className="w-[60mm] shrink-0 text-center self-start">
-              {settings.signature ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={settings.signature} alt="Signature" className="h-16 mx-auto object-contain" />
-              ) : (
-                <div className="h-16" />
-              )}
-              <p className="border-t border-gray-400 pt-1 text-[11px]">
-                {settings.signatoryLabel || "Authorized Signatory"}
-              </p>
-              {settings.businessName && <p className="text-[11px] font-medium">For {settings.businessName}</p>}
+        )}
+
+        {/* Bank details */}
+        {hasBank && (
+          <div data-keep className="invoice-section mt-4">
+            <div>
+              <p className="text-[11px] font-semibold uppercase text-gray-500">{label("paymentDetails")}</p>
+              {settings.bankAccountName && <p>Name: {settings.bankAccountName}</p>}
+              {settings.bankAccountType && <p>Account Type: {settings.bankAccountType}</p>}
+              {settings.bankName && <p>Bank: {settings.bankName}</p>}
+              {settings.bankAccountNumber && <p>A/c No: {settings.bankAccountNumber}</p>}
+              {settings.bankIfsc && <p>IFSC: {settings.bankIfsc}</p>}
+              {settings.bankBranch && <p>Branch: {settings.bankBranch}</p>}
+              {settings.swiftCode && <p>SWIFT: {settings.swiftCode}</p>}
+              {settings.iban && <p>IBAN: {settings.iban}</p>}
+              {settings.bankAddress && <p>Bank Address: {settings.bankAddress}</p>}
+              {!isExport && settings.upiId && <p>UPI: {settings.upiId}</p>}
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {invoice.terms && (
           <div className="invoice-section mt-4">

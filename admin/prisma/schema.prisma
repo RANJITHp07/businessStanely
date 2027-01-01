@@ -1191,6 +1191,15 @@ type InvoiceItem {
   amount      Float
 }
 
+/// One line of a quote or invoice's History section.
+type InvoiceEvent {
+  action String
+  by     String
+  role   String? /// "Admin" | "Client Advisor"
+  at     DateTime
+  note   String?
+}
+
 type InvoicePayment {
   amount    Float
   date      DateTime
@@ -1339,6 +1348,7 @@ model Invoice {
   balanceDue     Float @default(0)
 
   payments InvoicePayment[]
+  history InvoiceEvent[]
 
   notes String?
   terms String?

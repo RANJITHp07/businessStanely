@@ -10,7 +10,8 @@ function CreateDocument() {
   const params = useSearchParams();
   const type = params.get("type");
   const cloneId = params.get("clone");
-  const docType = type === "quote" ? "quote" : "invoice";
+  // A copy always starts as a quote, even when copied from an invoice.
+  const docType = cloneId || type === "quote" ? "quote" : "invoice";
   // key: switching between quote and invoice must start a fresh form.
   return cloneId ? (
     <CloneDocument key={`${docType}-${cloneId}`} id={cloneId} docType={docType} />

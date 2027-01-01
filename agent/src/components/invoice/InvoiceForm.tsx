@@ -27,6 +27,9 @@ import {
   nextQuoteNumberOf,
   DEFAULT_INVOICE_SETTINGS,
   formatInvoiceNumber,
+  PAYMENT_TERM_OPTIONS,
+  termLabelForDays,
+  daysForTermLabel,
   INDIAN_STATES,
   TAX_RATES,
   toDateInput,
@@ -56,18 +59,6 @@ interface ClientOption {
   name: string;
   email?: string;
 }
-
-const PAYMENT_TERM_OPTIONS = [
-  { label: "Due on Receipt", days: 0 },
-  { label: "Net 7", days: 7 },
-  { label: "Net 15", days: 15 },
-  { label: "Net 30", days: 30 },
-  { label: "Net 45", days: 45 },
-  { label: "Net 60", days: 60 },
-];
-
-const termLabelForDays = (days: number) =>
-  PAYMENT_TERM_OPTIONS.find((t) => t.days === days)?.label ?? `Net ${days}`;
 
 const emptyItem = (taxRate: number, sac = ""): ItemRow => ({
   name: "",
@@ -292,15 +283,18 @@ export function InvoiceForm({
   };
 
   const onTermsChange = (label: string) => {
+    // The select reports "" when its value changes before the matching option
+    // has mounted; taking that would wipe the template's default.
+    if (!label) return;
     setPaymentTerms(label);
-    const term = PAYMENT_TERM_OPTIONS.find((t) => t.label === label);
-    if (term && invoiceDate) setDueDate(addDays(invoiceDate, term.days));
+    const days = daysForTermLabel(label);
+    if (days !== undefined && invoiceDate) setDueDate(addDays(invoiceDate, days));
   };
 
   const onInvoiceDateChange = (value: string) => {
     setInvoiceDate(value);
-    const term = PAYMENT_TERM_OPTIONS.find((t) => t.label === paymentTerms);
-    if (term && value) setDueDate(addDays(value, term.days));
+    const days = daysForTermLabel(paymentTerms);
+    if (days !== undefined && value) setDueDate(addDays(value, days));
   };
 
   const updateItem = (index: number, field: Exclude<keyof ItemRow, "extra">, value: string) =>
@@ -754,14 +748,17 @@ export function InvoiceForm({
                     <SelectValue placeholder="Select terms" />
                   </SelectTrigger>
                   <SelectContent>
-                    {PAYMENT_TERM_OPTIONS.map((t) => (
-                      <SelectItem key={t.label} value={t.label}>
-                        {t.label}
+                    {[
+                      ...new Set([
+                        ...PAYMENT_TERM_OPTIONS.map((t) => t.label),
+                        termLabelForDays(settings.paymentTermsDays),
+                        ...(paymentTerms ? [paymentTerms] : []),
+                      ]),
+                    ].map((label) => (
+                      <SelectItem key={label} value={label}>
+                        {label}
                       </SelectItem>
                     ))}
-                    {paymentTerms && !PAYMENT_TERM_OPTIONS.some((t) => t.label === paymentTerms) && (
-                      <SelectItem value={paymentTerms}>{paymentTerms}</SelectItem>
-                    )}
                   </SelectContent>
                 </Select>
               </Field>

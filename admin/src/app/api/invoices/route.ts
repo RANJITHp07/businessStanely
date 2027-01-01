@@ -7,7 +7,9 @@ import {
   buildInvoiceFields,
   getAllTemplates,
   InvoiceInputError,
+  takeNumber,
 } from "@/lib/invoiceServer";
+import { actorOf, addEvent } from "@/lib/invoiceHistory";
 
 const LIST_SELECT = {
   id: true,
@@ -32,6 +34,7 @@ const LIST_SELECT = {
   balanceDue: true,
   payments: { select: { amount: true, date: true } },
   createdAt: true,
+  createdByUserId: true,
 } as const;
 
 export async function GET(req: NextRequest) {
@@ -45,7 +48,21 @@ export async function GET(req: NextRequest) {
       select: LIST_SELECT,
       orderBy: [{ invoiceDate: "desc" }, { createdAt: "desc" }],
     });
-    return NextResponse.json(invoices);
+    // Anything not created by an admin login came from the agent panel.
+    const creatorIds = [...new Set(invoices.flatMap((i) => (i.createdByUserId ? [i.createdByUserId] : [])))];
+    const [admins, agents] = await Promise.all([
+      prisma.user.findMany({ where: { id: { in: creatorIds } }, select: { id: true } }),
+      prisma.agent.findMany({ where: { id: { in: creatorIds } }, select: { id: true, name: true } }),
+    ]);
+    const adminIds = new Set(admins.map((a) => a.id));
+    const agentNames = new Map(agents.map((a) => [a.id, a.name]));
+    return NextResponse.json(
+      invoices.map(({ createdByUserId, ...invoice }) =>
+        createdByUserId && !adminIds.has(createdByUserId)
+          ? { ...invoice, advisorId: createdByUserId, advisorName: agentNames.get(createdByUserId) ?? "Removed advisor" }
+          : invoice,
+      ),
+    );
   } catch (error) {
     console.error("Error fetching invoices:", error);
     return NextResponse.json({ error: "Failed to fetch invoices" }, { status: 500 });
@@ -75,51 +92,13 @@ export async function POST(req: NextRequest) {
     );
     const status = body.saveAs === "sent" ? "Sent" : body.saveAs === "unpaid" && !quote ? "Unpaid" : "Draft";
 
-    // A typed-in number is used as is; otherwise take the next one in the
-    // series. The counter is bumped atomically so two admins saving at once
-    // don't get the same number.
-    const manualNumber =
-      typeof body.invoiceNumber === "string" ? body.invoiceNumber.trim() : "";
-    let invoiceNumber = manualNumber;
-    if (quote) {
-      // Quotes count in their own series (QT-000001...).
-      const suggested = nextQuoteNumberOf(settings);
-      if (settings.quoteNextNumber == null) {
-        await prisma.invoiceTemplate.update({ where: { id: settings.id }, data: { quoteNextNumber: 1 } });
-      }
-      if (!invoiceNumber || invoiceNumber === suggested) {
-        const bumped = await prisma.invoiceTemplate.update({
-          where: { id: settings.id },
-          data: { quoteNextNumber: { increment: 1 } },
-        });
-        if (!invoiceNumber) {
-          invoiceNumber = formatInvoiceNumber(
-            bumped.quotePrefix || "QT-",
-            (bumped.quoteNextNumber ?? 2) - 1,
-            bumped.numberPadding,
-          );
-        }
-      }
-    } else if (!invoiceNumber) {
-      const bumped = await prisma.invoiceTemplate.update({
-        where: { id: settings.id },
-        data: { nextNumber: { increment: 1 } },
-      });
-      invoiceNumber = formatInvoiceNumber(
-        bumped.numberPrefix,
-        bumped.nextNumber - 1,
-        bumped.numberPadding,
-      );
-    } else if (
-      manualNumber ===
-      formatInvoiceNumber(settings.numberPrefix, settings.nextNumber, settings.numberPadding)
-    ) {
-      // The admin kept the suggested number: move the series past it.
-      await prisma.invoiceTemplate.update({
-        where: { id: settings.id },
-        data: { nextNumber: { increment: 1 } },
-      });
-    }
+    // A typed-in number is used as is. A blank or untouched suggestion takes
+    // the next one in the template's series (quotes count separately).
+    const typed = typeof body.invoiceNumber === "string" ? body.invoiceNumber.trim() : "";
+    const suggested = quote
+      ? nextQuoteNumberOf(settings)
+      : formatInvoiceNumber(settings.numberPrefix, settings.nextNumber, settings.numberPadding);
+    const invoiceNumber = typed && typed !== suggested ? typed : await takeNumber(settings.id, quote);
 
     const invoice = await prisma.invoice.create({
       data: {
@@ -130,6 +109,7 @@ export async function POST(req: NextRequest) {
         status,
         sentAt: status === "Sent" ? new Date() : null,
         payments: [],
+        history: addEvent({}, actorOf(admin), quote ? "Quote created" : "Invoice created", invoiceNumber),
         createdByUserId: admin.id,
       },
     });

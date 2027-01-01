@@ -62,7 +62,7 @@ export default function InvoiceTemplateEditorPage() {
   useEffect(() => {
     if (isNew) {
       // A new company needs its own series, so the prefix starts empty.
-      setSettings({ ...DEFAULT_INVOICE_SETTINGS, numberPrefix: "" });
+      setSettings({ ...DEFAULT_INVOICE_SETTINGS, numberPrefix: "", quotePrefix: "" });
       setLoading(false);
       return;
     }
@@ -109,6 +109,7 @@ export default function InvoiceTemplateEditorPage() {
   const save = async () => {
     if (!name.trim()) return toast.error("Template name is required");
     if (!settings.numberPrefix.trim()) return toast.error("Invoice prefix is required (Numbering tab)");
+    if (!settings.quotePrefix?.trim()) return toast.error("Quote prefix is required (Numbering tab)");
     setSaving(true);
     try {
       const res = await fetch(isNew ? "/api/invoices/templates" : `/api/invoices/templates/${id}`, {

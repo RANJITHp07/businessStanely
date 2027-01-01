@@ -4,6 +4,7 @@ import {
   CURRENCIES,
   EXPORT_PLACE,
   DEFAULT_INVOICE_SETTINGS,
+  formatInvoiceNumber,
   LABELS,
   MAX_CUSTOM_COLUMNS,
   REMOVABLE_COLUMNS,
@@ -18,6 +19,39 @@ export function getAllTemplates() {
   return prisma.invoiceTemplate.findMany({
     orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
   });
+}
+
+/**
+ * Takes the next free number from a template's invoice or quote series.
+ * The counter is bumped atomically so two people saving at once don't get the
+ * same number; numbers already on a document (typed by hand, or a converted
+ * quote's old number) are skipped.
+ */
+export async function takeNumber(templateId: string, quote: boolean) {
+  const where = { id: templateId };
+  if (quote) {
+    // Older templates have no quote counter, and incrementing null stays null.
+    const current = await prisma.invoiceTemplate.findUniqueOrThrow({ where });
+    if (current.quoteNextNumber == null) {
+      await prisma.invoiceTemplate.update({ where, data: { quoteNextNumber: 1 } });
+    }
+  }
+  for (;;) {
+    const bumped = await prisma.invoiceTemplate.update({
+      where,
+      data: quote ? { quoteNextNumber: { increment: 1 } } : { nextNumber: { increment: 1 } },
+    });
+    const number = formatInvoiceNumber(
+      quote ? bumped.quotePrefix || "QT-" : bumped.numberPrefix,
+      (quote ? bumped.quoteNextNumber! : bumped.nextNumber) - 1,
+      bumped.numberPadding,
+    );
+    const used = await prisma.invoice.findFirst({
+      where: { OR: [{ invoiceNumber: number }, { quoteNumber: number }] },
+      select: { id: true },
+    });
+    if (!used) return number;
+  }
 }
 
 /** Validates a template body from the editor. */
@@ -43,16 +77,33 @@ export async function updateTemplate(id: string, data: Record<string, unknown>) 
   return results[results.length - 1];
 }
 
-/** Two series with one prefix would produce the same invoice numbers. */
-export async function assertPrefixFree(prefix: unknown, ownId?: string) {
-  if (typeof prefix !== "string") return;
-  const clash = (await getAllTemplates()).find(
-    (t) => t.id !== ownId && t.numberPrefix.toLowerCase() === prefix.toLowerCase(),
-  );
-  if (clash) {
-    throw new InvoiceInputError(
-      `Invoice prefix "${prefix}" is already used by ${clash.deletedAt ? "the deleted " : ""}template "${clash.name}".`,
+/**
+ * Every series (each template's invoices and quotes) needs its own prefix, or
+ * two of them hand out the same numbers. Only prefixes being changed are
+ * checked, so a template with an old clash can still be saved.
+ */
+export async function assertPrefixFree(data: Record<string, unknown>, ownId?: string) {
+  const templates = await getAllTemplates();
+  const own = templates.find((t) => t.id === ownId);
+  const invoicePrefix = String(data.numberPrefix ?? own?.numberPrefix ?? "INV-");
+  const quotePrefix = String((data.quotePrefix ?? own?.quotePrefix) || "QT-");
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const changed = [
+    ...(own && same(own.numberPrefix, invoicePrefix) ? [] : [invoicePrefix]),
+    ...(own && same(own.quotePrefix || "QT-", quotePrefix) ? [] : [quotePrefix]),
+  ];
+  if (changed.length && same(invoicePrefix, quotePrefix)) {
+    throw new InvoiceInputError("The quote prefix must differ from the invoice prefix.");
+  }
+  for (const prefix of changed) {
+    const clash = templates.find(
+      (t) => t.id !== ownId && (same(t.numberPrefix, prefix) || same(t.quotePrefix || "QT-", prefix)),
     );
+    if (clash) {
+      throw new InvoiceInputError(
+        `Prefix "${prefix}" is already used by ${clash.deletedAt ? "the deleted " : ""}template "${clash.name}".`,
+      );
+    }
   }
 }
 

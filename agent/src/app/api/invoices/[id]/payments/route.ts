@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { getCurrentAgent } from "@/lib/auth";
 import { round2 } from "@/lib/invoice";
 import { buildPayment, InvoiceInputError } from "@/lib/invoiceServer";
+import { actorOf, addEvent } from "@/lib/invoiceHistory";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -39,6 +40,13 @@ export async function POST(req: NextRequest, { params }: Params) {
       where: { id },
       data: {
         payments,
+        history: addEvent(
+          invoice,
+          actorOf(agent),
+          "Payment recorded",
+          `${payment.amount} by ${payment.mode}`,
+          payment.createdAt,
+        ),
         amountPaid,
         balanceDue,
         // A plain-saved invoice stays unsent however it is paid.
@@ -81,6 +89,12 @@ export async function DELETE(req: NextRequest, { params }: Params) {
       where: { id },
       data: {
         payments,
+        history: addEvent(
+          invoice,
+          actorOf(agent),
+          "Payment removed",
+          `${invoice.payments[index].amount} by ${invoice.payments[index].mode}`,
+        ),
         amountPaid,
         balanceDue,
         status: balanceDue <= 0 ? "Paid" : invoice.sentAt ? "Sent" : "Unpaid",

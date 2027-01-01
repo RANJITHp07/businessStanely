@@ -242,9 +242,8 @@ body {
 .invoice-framed .invoice-split > :first-child:not(:only-child) {
   border-right: 1px solid #6b7280;
 }
-/* The totals table keeps its own height instead of stretching its rows. */
-.invoice-framed .invoice-split > table {
-  align-self: flex-start;
+/* The totals table, at the top of the right-hand column. */
+.invoice-framed .invoice-split > div > table:first-child {
   border-collapse: separate;
   border-spacing: 0;
 }

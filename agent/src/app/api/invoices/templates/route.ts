@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     const data = sanitizeTemplateInput(await req.json());
-    await assertPrefixFree(data.numberPrefix ?? "INV-");
+    await assertPrefixFree(data);
     const template = await prisma.invoiceTemplate.create({
       // The first template is the default.
       data: {

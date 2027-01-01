@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { getCurrentAdmin } from "@/lib/auth";
 import { round2 } from "@/lib/invoice";
 import { buildPayment, InvoiceInputError } from "@/lib/invoiceServer";
+import { actorOf, addEvent } from "@/lib/invoiceHistory";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -16,7 +17,8 @@ function totalsAfter(payments: { amount: number }[], total: number) {
 /** Record a payment. A draft becomes Sent; a fully paid invoice becomes Paid. */
 export async function POST(req: NextRequest, { params }: Params) {
   try {
-    if (!(await getCurrentAdmin(req))) {
+    const admin = await getCurrentAdmin(req);
+    if (!admin) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     const { id } = await params;
@@ -38,6 +40,13 @@ export async function POST(req: NextRequest, { params }: Params) {
       where: { id },
       data: {
         payments,
+        history: addEvent(
+          invoice,
+          actorOf(admin),
+          "Payment recorded",
+          `${payment.amount} by ${payment.mode}`,
+          payment.createdAt,
+        ),
         amountPaid,
         balanceDue,
         // A plain-saved invoice stays unsent however it is paid.
@@ -58,7 +67,8 @@ export async function POST(req: NextRequest, { params }: Params) {
 /** Remove the payment at ?index=n (as listed on the invoice). */
 export async function DELETE(req: NextRequest, { params }: Params) {
   try {
-    if (!(await getCurrentAdmin(req))) {
+    const admin = await getCurrentAdmin(req);
+    if (!admin) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     const { id } = await params;
@@ -79,6 +89,12 @@ export async function DELETE(req: NextRequest, { params }: Params) {
       where: { id },
       data: {
         payments,
+        history: addEvent(
+          invoice,
+          actorOf(admin),
+          "Payment removed",
+          `${invoice.payments[index].amount} by ${invoice.payments[index].mode}`,
+        ),
         amountPaid,
         balanceDue,
         status: balanceDue <= 0 ? "Paid" : invoice.sentAt ? "Sent" : "Unpaid",
